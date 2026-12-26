@@ -1,5 +1,5 @@
 /*
- * Copyright 2015 - 2024 Anton Tananaev (anton@traccar.org)
+ * Copyright 2015 - 2026 Anton Tananaev (anton@traccar.org)
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -16,8 +16,6 @@
 package org.traccar.session;
 
 import io.netty.channel.Channel;
-import io.netty.util.Timeout;
-import io.netty.util.Timer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.traccar.Protocol;
@@ -26,12 +24,17 @@ import org.traccar.broadcast.BroadcastService;
 import org.traccar.config.Config;
 import org.traccar.config.Keys;
 import org.traccar.database.DeviceLookupService;
+import org.traccar.database.DeviceUpdateManager;
 import org.traccar.database.NotificationManager;
+import org.traccar.helper.model.AttributeUtil;
 import org.traccar.model.BaseModel;
 import org.traccar.model.Device;
 import org.traccar.model.Event;
+import org.traccar.model.Group;
 import org.traccar.model.LogRecord;
+import org.traccar.model.ObjectOperation;
 import org.traccar.model.Position;
+import org.traccar.model.RevokedToken;
 import org.traccar.model.User;
 import org.traccar.session.cache.CacheManager;
 import org.traccar.storage.Storage;
@@ -49,12 +52,11 @@ import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.TimeUnit;
+import java.util.concurrent.CopyOnWriteArraySet;
 import java.util.stream.Collectors;
 
 @Singleton
@@ -65,15 +67,18 @@ public class ConnectionManager implements BroadcastInterface {
     private final long deviceTimeout;
     private final boolean showUnknownDevices;
 
+    private record UnknownEntry(String uniqueId, long timestamp) {}
+
     private final Map<Long, DeviceSession> sessionsByDeviceId = new ConcurrentHashMap<>();
     private final Map<ConnectionKey, Map<String, DeviceSession>> sessionsByEndpoint = new ConcurrentHashMap<>();
-    private final Map<ConnectionKey, String> unknownByEndpoint = new ConcurrentHashMap<>();
+    private final Map<ConnectionKey, UnknownEntry> unknownByEndpoint = new ConcurrentHashMap<>();
+    private final Map<Long, Long> lastSeenByDeviceId = new ConcurrentHashMap<>();
 
     private final Config config;
     private final CacheManager cacheManager;
     private final Storage storage;
+    private final DeviceUpdateManager deviceUpdateManager;
     private final NotificationManager notificationManager;
-    private final Timer timer;
     private final BroadcastService broadcastService;
     private final DeviceLookupService deviceLookupService;
 
@@ -81,18 +86,16 @@ public class ConnectionManager implements BroadcastInterface {
     private final Map<Long, Set<Long>> userDevices = new HashMap<>();
     private final Map<Long, Set<Long>> deviceUsers = new HashMap<>();
 
-    private final Map<Long, Timeout> timeouts = new ConcurrentHashMap<>();
-
     @Inject
     public ConnectionManager(
             Config config, CacheManager cacheManager, Storage storage,
-            NotificationManager notificationManager, Timer timer, BroadcastService broadcastService,
-            DeviceLookupService deviceLookupService) {
+            NotificationManager notificationManager, BroadcastService broadcastService,
+            DeviceLookupService deviceLookupService, DeviceUpdateManager deviceUpdateManager) {
         this.config = config;
         this.cacheManager = cacheManager;
         this.storage = storage;
+        this.deviceUpdateManager = deviceUpdateManager;
         this.notificationManager = notificationManager;
-        this.timer = timer;
         this.broadcastService = broadcastService;
         this.deviceLookupService = deviceLookupService;
         deviceTimeout = config.getLong(Keys.STATUS_TIMEOUT);
@@ -100,8 +103,24 @@ public class ConnectionManager implements BroadcastInterface {
         broadcastService.registerListener(this);
     }
 
+    public void sweepIdleSessions() {
+        long cutoff = System.currentTimeMillis() - deviceTimeout * 1000;
+        for (var entry : lastSeenByDeviceId.entrySet()) {
+            if (entry.getValue() < cutoff) {
+                deviceUnknown(entry.getKey());
+            }
+        }
+        unknownByEndpoint.values().removeIf(entry -> entry.timestamp() < cutoff);
+    }
+
     public DeviceSession getDeviceSession(long deviceId) {
         return sessionsByDeviceId.get(deviceId);
+    }
+
+    private DeviceSession checkDeviceSession(DeviceSession deviceSession) {
+        deviceSession.setLastUpdate(System.currentTimeMillis());
+        cacheManager.getObject(Device.class, deviceSession.getDeviceId()).checkDisabled();
+        return deviceSession;
     }
 
     public DeviceSession getDeviceSession(
@@ -109,19 +128,27 @@ public class ConnectionManager implements BroadcastInterface {
             String... uniqueIds) throws Exception {
 
         ConnectionKey connectionKey = new ConnectionKey(channel, remoteAddress);
-        Map<String, DeviceSession> endpointSessions = sessionsByEndpoint.getOrDefault(
-                connectionKey, new ConcurrentHashMap<>());
+        Map<String, DeviceSession> endpointSessions = sessionsByEndpoint.get(connectionKey);
 
         uniqueIds = Arrays.stream(uniqueIds).filter(Objects::nonNull).toArray(String[]::new);
         if (uniqueIds.length > 0) {
-            for (String uniqueId : uniqueIds) {
-                DeviceSession deviceSession = endpointSessions.get(uniqueId);
-                if (deviceSession != null) {
-                    return deviceSession;
+            if (endpointSessions != null) {
+                for (String uniqueId : uniqueIds) {
+                    DeviceSession deviceSession = endpointSessions.get(uniqueId);
+                    if (deviceSession != null) {
+                        return checkDeviceSession(deviceSession);
+                    }
                 }
             }
         } else {
-            return endpointSessions.values().stream().findAny().orElse(null);
+            if (endpointSessions != null) {
+                DeviceSession deviceSession = endpointSessions.values().stream().findAny().orElse(null);
+                if (deviceSession != null) {
+                    return checkDeviceSession(deviceSession);
+                }
+                return null;
+            }
+            return null;
         }
 
         Device device = deviceLookupService.lookup(uniqueIds);
@@ -130,12 +157,14 @@ public class ConnectionManager implements BroadcastInterface {
         if (device == null && config.getBoolean(Keys.DATABASE_REGISTER_UNKNOWN)) {
             if (firstUniqueId.matches(config.getString(Keys.DATABASE_REGISTER_UNKNOWN_REGEX))) {
                 device = addUnknownDevice(firstUniqueId);
+                if (device != null) {
+                    cacheManager.invalidateObject(true, Device.class, device.getId(), ObjectOperation.ADD);
+                }
             }
         }
 
         if (device != null) {
             unknownByEndpoint.remove(connectionKey);
-            device.checkDisabled();
 
             DeviceSession oldSession = sessionsByDeviceId.remove(device.getId());
             if (oldSession != null) {
@@ -149,17 +178,19 @@ public class ConnectionManager implements BroadcastInterface {
 
             DeviceSession deviceSession = new DeviceSession(
                     device.getId(), device.getUniqueId(), device.getModel(), protocol, channel, remoteAddress);
-            endpointSessions.put(device.getUniqueId(), deviceSession);
-            sessionsByEndpoint.put(connectionKey, endpointSessions);
+            sessionsByEndpoint
+                    .computeIfAbsent(connectionKey, k -> new ConcurrentHashMap<>())
+                    .put(device.getUniqueId(), deviceSession);
             sessionsByDeviceId.put(device.getId(), deviceSession);
 
-            if (oldSession == null) {
-                cacheManager.addDevice(device.getId(), connectionKey);
+            cacheManager.addDevice(device.getId(), device, connectionKey);
+            if (oldSession != null) {
+                cacheManager.removeDevice(device.getId(), oldSession.getConnectionKey());
             }
 
             return deviceSession;
         } else {
-            unknownByEndpoint.put(connectionKey, firstUniqueId);
+            unknownByEndpoint.put(connectionKey, new UnknownEntry(firstUniqueId, System.currentTimeMillis()));
             LOGGER.warn("Unknown device - " + String.join(" ", uniqueIds)
                     + " (" + ((InetSocketAddress) remoteAddress).getHostString() + ")");
             return null;
@@ -194,10 +225,10 @@ public class ConnectionManager implements BroadcastInterface {
             Map<String, DeviceSession> endpointSessions = sessionsByEndpoint.remove(connectionKey);
             if (endpointSessions != null) {
                 for (DeviceSession deviceSession : endpointSessions.values()) {
-                    if (supportsOffline) {
+                    boolean removed = sessionsByDeviceId.remove(deviceSession.getDeviceId(), deviceSession);
+                    if (supportsOffline && removed) {
                         updateDevice(deviceSession.getDeviceId(), Device.STATUS_OFFLINE, null);
                     }
-                    sessionsByDeviceId.remove(deviceSession.getDeviceId());
                     cacheManager.removeDevice(deviceSession.getDeviceId(), connectionKey);
                 }
             }
@@ -211,6 +242,7 @@ public class ConnectionManager implements BroadcastInterface {
     }
 
     private void removeDeviceSession(long deviceId) {
+        lastSeenByDeviceId.remove(deviceId);
         DeviceSession deviceSession = sessionsByDeviceId.remove(deviceId);
         if (deviceSession != null) {
             ConnectionKey connectionKey = deviceSession.getConnectionKey();
@@ -239,39 +271,30 @@ public class ConnectionManager implements BroadcastInterface {
         String oldStatus = device.getStatus();
         device.setStatus(status);
 
-        if (!status.equals(oldStatus)) {
-            String eventType;
-            Map<Event, Position> events = new HashMap<>();
-            eventType = switch (status) {
+        if (Device.STATUS_ONLINE.equals(status)) {
+            lastSeenByDeviceId.put(deviceId, System.currentTimeMillis());
+        } else {
+            lastSeenByDeviceId.remove(deviceId);
+        }
+
+        if (!status.equals(oldStatus) && isStatusEventEnabled(deviceId)) {
+            String eventType = switch (status) {
                 case Device.STATUS_ONLINE -> Event.TYPE_DEVICE_ONLINE;
                 case Device.STATUS_UNKNOWN -> Event.TYPE_DEVICE_UNKNOWN;
                 default -> Event.TYPE_DEVICE_OFFLINE;
             };
-            events.put(new Event(eventType, deviceId), null);
-            notificationManager.updateEvents(events);
+            notificationManager.updateEvents(Collections.singletonMap(new Event(eventType, deviceId), null));
         }
 
         if (time != null) {
             device.setLastUpdate(time);
         }
 
-        Timeout timeout = timeouts.remove(deviceId);
-        if (timeout != null) {
-            timeout.cancel();
-        }
-
-        if (status.equals(Device.STATUS_ONLINE)) {
-            timeouts.put(deviceId, timer.newTimeout(timeout1 -> {
-                if (!timeout1.isCancelled()) {
-                    deviceUnknown(deviceId);
-                }
-            }, deviceTimeout, TimeUnit.SECONDS));
-        }
-
         try {
-            storage.updateObject(device, new Request(
-                    new Columns.Include("status", "lastUpdate"),
-                    new Condition.Equals("id", deviceId)));
+            var values = new HashMap<String, Object>();
+            values.put("status", status);
+            values.put("lastUpdate", device.getLastUpdate());
+            deviceUpdateManager.update(deviceId, values);
         } catch (StorageException e) {
             LOGGER.warn("Update device status error", e);
         }
@@ -279,10 +302,34 @@ public class ConnectionManager implements BroadcastInterface {
         updateDevice(true, device);
     }
 
+    private boolean isStatusEventEnabled(long deviceId) {
+        try {
+            return cacheManager.withDevice(deviceId,
+                    () -> AttributeUtil.lookup(cacheManager, Keys.EVENT_STATUS_ENABLE, deviceId));
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     public synchronized void sendKeepalive() {
-        for (Set<UpdateListener> userListeners : listeners.values()) {
-            for (UpdateListener listener : userListeners) {
-                listener.onKeepalive();
+        var iterator = listeners.entrySet().iterator();
+        while (iterator.hasNext()) {
+            var entry = iterator.next();
+            var userListeners = entry.getValue();
+            if (userListeners.isEmpty()) {
+                long userId = entry.getKey();
+                iterator.remove();
+                var devices = userDevices.remove(userId);
+                if (devices != null) {
+                    devices.forEach(deviceId -> deviceUsers.computeIfPresent(deviceId, (id, userIds) -> {
+                        userIds.remove(userId);
+                        return userIds.isEmpty() ? null : userIds;
+                    }));
+                }
+            } else {
+                for (UpdateListener listener : userListeners) {
+                    listener.onKeepalive();
+                }
             }
         }
     }
@@ -292,12 +339,12 @@ public class ConnectionManager implements BroadcastInterface {
         if (local) {
             broadcastService.updateDevice(true, device);
         } else if (Device.STATUS_ONLINE.equals(device.getStatus())) {
-            timeouts.remove(device.getId());
             removeDeviceSession(device.getId());
         }
         for (long userId : deviceUsers.getOrDefault(device.getId(), Collections.emptySet())) {
-            if (listeners.containsKey(userId)) {
-                for (UpdateListener listener : listeners.get(userId)) {
+            Set<UpdateListener> userListeners = listeners.get(userId);
+            if (userListeners != null) {
+                for (UpdateListener listener : userListeners) {
                     listener.onUpdateDevice(device);
                 }
             }
@@ -310,8 +357,9 @@ public class ConnectionManager implements BroadcastInterface {
             broadcastService.updatePosition(true, position);
         }
         for (long userId : deviceUsers.getOrDefault(position.getDeviceId(), Collections.emptySet())) {
-            if (listeners.containsKey(userId)) {
-                for (UpdateListener listener : listeners.get(userId)) {
+            Set<UpdateListener> userListeners = listeners.get(userId);
+            if (userListeners != null) {
+                for (UpdateListener listener : userListeners) {
                     listener.onUpdatePosition(position);
                 }
             }
@@ -323,35 +371,79 @@ public class ConnectionManager implements BroadcastInterface {
         if (local) {
             broadcastService.updateEvent(true, userId, event);
         }
-        if (listeners.containsKey(userId)) {
-            for (UpdateListener listener : listeners.get(userId)) {
+        Set<UpdateListener> userListeners = listeners.get(userId);
+        if (userListeners != null) {
+            for (UpdateListener listener : userListeners) {
                 listener.onUpdateEvent(event);
             }
         }
     }
 
     @Override
-    public synchronized <T1 extends BaseModel, T2 extends BaseModel> void invalidatePermission(
-            boolean local, Class<T1> clazz1, long id1, Class<T2> clazz2, long id2, boolean link) {
-        if (link && clazz1.equals(User.class) && clazz2.equals(Device.class)) {
-            if (listeners.containsKey(id1)) {
-                userDevices.get(id1).add(id2);
-                deviceUsers.put(id2, new HashSet<>(List.of(id1)));
+    public synchronized <T extends BaseModel> void invalidateObject(
+            boolean local, Class<T> clazz, long id, ObjectOperation operation) throws StorageException {
+        if (clazz.equals(RevokedToken.class) && operation == ObjectOperation.ADD) {
+            listeners.values().stream().flatMap(Set::stream).forEach(listener -> listener.onRevokeToken(id));
+        } else if ((clazz.equals(Device.class) || clazz.equals(Group.class)) && operation != ObjectOperation.ADD) {
+            updateAllUserDevices();
+        } else if (clazz.equals(User.class) && operation != ObjectOperation.ADD) {
+            var userListeners = listeners.get(id);
+            if (userListeners != null && !userListeners.isEmpty()) {
+                User user = operation == ObjectOperation.DELETE ? null : storage.getObject(User.class, new Request(
+                        new Columns.All(), new Condition.Equals("id", id)));
+                for (UpdateListener listener : userListeners) {
+                    listener.onUpdateUser(user);
+                }
             }
         }
+    }
+
+    @Override
+    public synchronized <T1 extends BaseModel, T2 extends BaseModel> void invalidatePermission(
+            boolean local, Class<T1> clazz1, long id1, Class<T2> clazz2, long id2, boolean link)
+            throws StorageException {
+        if (clazz1.equals(User.class) && clazz2.equals(Group.class)) {
+            updateAllUserDevices();
+        } else if (clazz1.equals(User.class) && clazz2.equals(Device.class) && listeners.containsKey(id1)) {
+            updateUserDevices(id1);
+        }
+    }
+
+    private void updateAllUserDevices() throws StorageException {
+        for (var entry : listeners.entrySet()) {
+            if (!entry.getValue().isEmpty()) {
+                updateUserDevices(entry.getKey());
+            }
+        }
+    }
+
+    private void updateUserDevices(long userId) throws StorageException {
+        var devices = storage.getObjects(Device.class, new Request(
+                new Columns.Include("id"), new Condition.Permission(User.class, userId, Device.class)));
+        var deviceIds = devices.stream().map(BaseModel::getId).collect(Collectors.toSet());
+        for (long deviceId : userDevices.getOrDefault(userId, Collections.emptySet())) {
+            if (!deviceIds.contains(deviceId)) {
+                deviceUsers.computeIfPresent(deviceId, (id, userIds) -> {
+                    userIds.remove(userId);
+                    return userIds.isEmpty() ? null : userIds;
+                });
+            }
+        }
+        deviceIds.forEach(deviceId -> deviceUsers.computeIfAbsent(deviceId, id -> new HashSet<>()).add(userId));
+        userDevices.put(userId, deviceIds);
     }
 
     public synchronized void updateLog(LogRecord record) {
         var sessions = sessionsByEndpoint.getOrDefault(record.getConnectionKey(), Map.of());
         if (sessions.isEmpty()) {
-            String unknownUniqueId = unknownByEndpoint.get(record.getConnectionKey());
-            if (unknownUniqueId != null && showUnknownDevices) {
-                record.setUniqueId(unknownUniqueId);
+            UnknownEntry unknown = unknownByEndpoint.get(record.getConnectionKey());
+            if (unknown != null && showUnknownDevices) {
+                record.setUniqueId(unknown.uniqueId());
                 listeners.values().stream()
                         .flatMap(Set::stream)
                         .forEach((listener) -> listener.onUpdateLog(record));
             }
-        } else {
+        } else if (sessions.size() == 1) {
             var firstEntry = sessions.entrySet().iterator().next();
             record.setUniqueId(firstEntry.getKey());
             record.setDeviceId(firstEntry.getValue().getDeviceId());
@@ -365,36 +457,35 @@ public class ConnectionManager implements BroadcastInterface {
 
     public interface UpdateListener {
         void onKeepalive();
+
+        void onUpdateUser(User user);
+
+        void onRevokeToken(long tokenId);
+
         void onUpdateDevice(Device device);
+
         void onUpdatePosition(Position position);
+
         void onUpdateEvent(Event event);
+
         void onUpdateLog(LogRecord record);
     }
 
     public synchronized void addListener(long userId, UpdateListener listener) throws StorageException {
         var set = listeners.get(userId);
         if (set == null) {
-            set = new HashSet<>();
+            set = new CopyOnWriteArraySet<>();
             listeners.put(userId, set);
 
-            var devices = storage.getObjects(Device.class, new Request(
-                    new Columns.Include("id"), new Condition.Permission(User.class, userId, Device.class)));
-            userDevices.put(userId, devices.stream().map(BaseModel::getId).collect(Collectors.toSet()));
-            devices.forEach(device -> deviceUsers.computeIfAbsent(device.getId(), id -> new HashSet<>()).add(userId));
+            updateUserDevices(userId);
         }
         set.add(listener);
     }
 
     public synchronized void removeListener(long userId, UpdateListener listener) {
         var set = listeners.get(userId);
-        set.remove(listener);
-        if (set.isEmpty()) {
-            listeners.remove(userId);
-
-            userDevices.remove(userId).forEach(deviceId -> deviceUsers.computeIfPresent(deviceId, (x, userIds) -> {
-                userIds.remove(userId);
-                return userIds.isEmpty() ? null : userIds;
-            }));
+        if (set != null) {
+            set.remove(listener);
         }
     }
 

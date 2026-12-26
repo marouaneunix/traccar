@@ -1,5 +1,5 @@
 /*
- * Copyright 2023 Anton Tananaev (anton@traccar.org)
+ * Copyright 2023 - 2026 Anton Tananaev (anton@traccar.org)
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -16,11 +16,11 @@
 package org.traccar.forward;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-
 import org.traccar.config.Config;
 import org.traccar.config.Keys;
 
 import java.io.IOException;
+import java.util.concurrent.CompletableFuture;
 
 public class PositionForwarderAmqp implements PositionForwarder {
 
@@ -36,13 +36,13 @@ public class PositionForwarderAmqp implements PositionForwarder {
     }
 
     @Override
-    public void forward(PositionData positionData, ResultHandler resultHandler) {
+    public CompletableFuture<Void> forward(PositionData positionData) {
         try {
             String value = objectMapper.writeValueAsString(positionData);
             amqpClient.publishMessage(value);
-            resultHandler.onResult(true, null);
+            return CompletableFuture.completedFuture(null);
         } catch (IOException e) {
-            resultHandler.onResult(false, e);
+            return CompletableFuture.failedFuture(e);
         }
     }
 }

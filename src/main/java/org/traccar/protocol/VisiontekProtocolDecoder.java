@@ -17,12 +17,12 @@ package org.traccar.protocol;
 
 import io.netty.channel.Channel;
 import org.traccar.BaseProtocolDecoder;
-import org.traccar.session.DeviceSession;
 import org.traccar.Protocol;
 import org.traccar.helper.Parser;
 import org.traccar.helper.PatternBuilder;
 import org.traccar.helper.UnitsConverter;
 import org.traccar.model.Position;
+import org.traccar.session.DeviceSession;
 
 import java.net.SocketAddress;
 import java.util.regex.Pattern;
@@ -64,8 +64,8 @@ public class VisiontekProtocolDecoder extends BaseProtocolDecoder {
             .number("(d+),")                     // odometer
             .number("([01],[01],[01],[01]),")    // input
             .number("([01],[01],[01],[01]),")    // output
-            .number("(d+.?d*),")                 // adc 1
-            .number("(d+.?d*),")                 // adc 2
+            .number("(d+(?:.d*)?),")             // adc 1
+            .number("(d+(?:.d*)?),")             // adc 2
             .groupEnd("?")
             .any()
             .expression("([AV])")                // validity

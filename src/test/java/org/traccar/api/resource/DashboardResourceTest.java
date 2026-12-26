@@ -1,6 +1,5 @@
 package org.traccar.api.resource;
 
-import jakarta.ws.rs.NotFoundException;
 import org.junit.jupiter.api.Test;
 import org.traccar.api.security.PermissionsService;
 import org.traccar.dashboard.WalletClient;
@@ -8,6 +7,7 @@ import org.traccar.model.Device;
 import org.traccar.storage.Storage;
 import org.traccar.storage.query.Request;
 
+import jakarta.ws.rs.NotFoundException;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;

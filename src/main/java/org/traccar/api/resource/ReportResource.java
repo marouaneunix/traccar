@@ -16,9 +16,9 @@
  */
 package org.traccar.api.resource;
 
-import jakarta.servlet.http.HttpServletRequest;
-import jakarta.ws.rs.core.Context;
 import org.traccar.api.SimpleObjectResource;
+import org.traccar.config.Config;
+import org.traccar.config.Keys;
 import org.traccar.helper.LogAction;
 import org.traccar.model.Event;
 import org.traccar.model.Position;
@@ -42,6 +42,7 @@ import org.traccar.reports.model.TripReportItem;
 import org.traccar.storage.StorageException;
 
 import jakarta.inject.Inject;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.Path;
@@ -49,6 +50,7 @@ import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.QueryParam;
 import jakarta.ws.rs.WebApplicationException;
+import jakarta.ws.rs.core.Context;
 import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
@@ -64,6 +66,9 @@ import java.util.stream.Stream;
 public class ReportResource extends SimpleObjectResource<Report> {
 
     private static final String EXCEL = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+
+    @Inject
+    private Config config;
 
     @Inject
     private CombinedReportProvider combinedReportProvider;
@@ -103,6 +108,9 @@ public class ReportResource extends SimpleObjectResource<Report> {
     }
 
     private Response executeReport(long userId, boolean mail, ReportExecutor executor) {
+        if (!config.getBoolean(Keys.REPORT_EXCEL_ENABLED)) {
+            throw new SecurityException("Excel reports are disabled");
+        }
         if (mail) {
             reportMailer.sendAsync(userId, executor);
             return Response.noContent().build();
@@ -133,7 +141,7 @@ public class ReportResource extends SimpleObjectResource<Report> {
 
     @Path("route")
     @GET
-    public Collection<Position> getRoute(
+    public Stream<Position> getRoute(
             @QueryParam("deviceId") List<Long> deviceIds,
             @QueryParam("groupId") List<Long> groupIds,
             @QueryParam("from") Date from,

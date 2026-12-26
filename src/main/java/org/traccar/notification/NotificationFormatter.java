@@ -1,5 +1,5 @@
 /*
- * Copyright 2016 - 2025 Anton Tananaev (anton@traccar.org)
+ * Copyright 2016 - 2026 Anton Tananaev (anton@traccar.org)
  * Copyright 2017 - 2018 Andrey Kunitsyn (andrey@traccar.org)
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -17,6 +17,7 @@
 package org.traccar.notification;
 
 import org.apache.velocity.VelocityContext;
+import org.traccar.api.signature.TokenPurpose;
 import org.traccar.database.LocaleManager;
 import org.traccar.helper.model.UserUtil;
 import org.traccar.model.Device;
@@ -54,7 +55,8 @@ public class NotificationFormatter {
         Server server = cacheManager.getServer();
         Device device = cacheManager.getObject(Device.class, event.getDeviceId());
 
-        VelocityContext velocityContext = textTemplateFormatter.prepareContext(server, user);
+        VelocityContext velocityContext = textTemplateFormatter.prepareContext(
+                server, user, TokenPurpose.NOTIFICATIONS);
 
         velocityContext.put("notification", notification);
         velocityContext.put("device", device);
@@ -72,7 +74,9 @@ public class NotificationFormatter {
         if (event.getMaintenanceId() != 0) {
             velocityContext.put("maintenance", cacheManager.getObject(Maintenance.class, event.getMaintenanceId()));
         }
-        String driverUniqueId = event.getString(Position.KEY_DRIVER_UNIQUE_ID);
+        String eventDriverUniqueId = event.getString(Position.KEY_DRIVER_UNIQUE_ID);
+        String driverUniqueId = eventDriverUniqueId == null && position != null
+                ? position.getString(Position.KEY_DRIVER_UNIQUE_ID) : eventDriverUniqueId;
         if (driverUniqueId != null) {
             velocityContext.put("driver", cacheManager.getDeviceObjects(device.getId(), Driver.class).stream()
                     .filter(driver -> driver.getUniqueId().equals(driverUniqueId)).findFirst().orElse(null));

@@ -17,11 +17,11 @@ package org.traccar.protocol;
 
 import io.netty.channel.Channel;
 import org.traccar.BaseProtocolDecoder;
-import org.traccar.session.DeviceSession;
 import org.traccar.Protocol;
 import org.traccar.helper.Parser;
 import org.traccar.helper.PatternBuilder;
 import org.traccar.model.Position;
+import org.traccar.session.DeviceSession;
 
 import java.net.SocketAddress;
 import java.util.regex.Pattern;
@@ -37,7 +37,7 @@ public class ManPowerProtocolDecoder extends BaseProtocolDecoder {
             .number("(d+),")                     // imei
             .expression("[^,]*,[^,]*,")
             .expression("([^,]*),")              // status
-            .number("d+,d+,d+.?d*,")
+            .number("d+,d+,d+(?:.d*)?,")
             .number("(dd)(dd)(dd)")              // date (yymmdd)
             .number("(dd)(dd)(dd),")             // time (hhmmss)
             .expression("([AV]),")               // validity
@@ -45,7 +45,7 @@ public class ManPowerProtocolDecoder extends BaseProtocolDecoder {
             .expression("([NS]),")
             .number("(ddd)(dd.dddd),")           // longitude
             .expression("([EW])?,")
-            .number("(d+.?d*),")                 // speed
+            .number("(d+(?:.d*)?),")             // speed
             .any()
             .compile();
 

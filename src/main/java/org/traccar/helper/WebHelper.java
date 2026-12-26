@@ -15,22 +15,28 @@
  */
 package org.traccar.helper;
 
-import java.net.InetAddress;
-import java.net.UnknownHostException;
-import java.util.List;
-
-import jakarta.servlet.http.HttpServletRequest;
-
 import org.eclipse.jetty.util.URIUtil;
 import org.traccar.config.Config;
 import org.traccar.config.Keys;
+
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.ws.rs.client.Entity;
+import jakarta.ws.rs.client.Invocation;
+import jakarta.ws.rs.client.InvocationCallback;
+import jakarta.ws.rs.core.Response;
+import java.net.InetAddress;
+import java.net.URI;
+import java.net.UnknownHostException;
+import java.net.http.HttpRequest;
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.function.Consumer;
 
 public final class WebHelper {
 
     private static final List<String> PROXY_HEADERS = List.of("CF-Connecting-IP", "X-Real-IP", "X-Forwarded-For");
 
-    private WebHelper() {
-    }
+    private WebHelper() {}
 
     public static String retrieveRemoteAddress(HttpServletRequest request) {
         if (request != null) {
@@ -49,7 +55,8 @@ public final class WebHelper {
 
     public static String retrieveWebUrl(Config config) {
         if (config.hasKey(Keys.WEB_URL)) {
-            return config.getString(Keys.WEB_URL).replaceAll("/$", "");
+            return HttpRequest.newBuilder(URI.create(config.getString(Keys.WEB_URL).replaceAll("/$", "")))
+                    .build().uri().toString();
         } else {
             String address;
             try {
@@ -59,6 +66,28 @@ public final class WebHelper {
             }
             return URIUtil.newURI("http", address, config.getInteger(Keys.WEB_PORT));
         }
+    }
+
+    public static CompletableFuture<Void> post(
+            Invocation.Builder request, Entity<?> entity, Consumer<Response> handler) {
+        var future = new CompletableFuture<Void>();
+        request.async().post(entity, new InvocationCallback<Response>() {
+            @Override
+            public void completed(Response response) {
+                try (response) {
+                    handler.accept(response);
+                    future.complete(null);
+                } catch (Exception e) {
+                    future.completeExceptionally(e);
+                }
+            }
+
+            @Override
+            public void failed(Throwable throwable) {
+                future.completeExceptionally(throwable);
+            }
+        });
+        return future;
     }
 
 }

@@ -1,5 +1,5 @@
 /*
- * Copyright 2022 Anton Tananaev (anton@traccar.org)
+ * Copyright 2022 - 2026 Anton Tananaev (anton@traccar.org)
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -19,12 +19,13 @@ import org.traccar.model.User;
 
 public class ServiceAccountUser extends User {
 
-    public static final long ID = 9000000000000000000L;
+    public static final long ID = Integer.MAX_VALUE;
 
     public ServiceAccountUser() {
         setId(ID);
         setName("Service Account");
         setEmail("none");
         setAdministrator(true);
+        set("termsAccepted", true);
     }
 }

@@ -24,12 +24,12 @@ import io.netty.handler.codec.http.HttpResponseStatus;
 import io.netty.handler.codec.http.HttpVersion;
 import io.netty.handler.codec.http.QueryStringDecoder;
 import org.traccar.BaseProtocolDecoder;
-import org.traccar.session.DeviceSession;
 import org.traccar.NetworkMessage;
 import org.traccar.Protocol;
 import org.traccar.helper.Parser;
 import org.traccar.helper.PatternBuilder;
 import org.traccar.model.Position;
+import org.traccar.session.DeviceSession;
 
 import java.net.SocketAddress;
 import java.util.regex.Pattern;
@@ -50,9 +50,9 @@ public class PathAwayProtocolDecoder extends BaseProtocolDecoder {
             .number("(dd)(dd)(dd),")             // time (hhmmss)
             .number("(-?d+.d+),")                // latitude
             .number("(-?d+.d+),")                // longitude
-            .number("(-?d+.?d*),")               // altitude
-            .number("(-?d+.?d*),")               // speed
-            .number("(-?d+.?d*),")               // course
+            .number("(-?d+(?:.d*)?),")           // altitude
+            .number("(-?d+(?:.d*)?),")           // speed
+            .number("(-?d+(?:.d*)?),")           // course
             .any()
             .compile();
 

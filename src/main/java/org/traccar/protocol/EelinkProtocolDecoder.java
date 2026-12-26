@@ -1,5 +1,5 @@
 /*
- * Copyright 2014 - 2022 Anton Tananaev (anton@traccar.org)
+ * Copyright 2014 - 2026 Anton Tananaev (anton@traccar.org)
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -21,7 +21,6 @@ import io.netty.buffer.Unpooled;
 import io.netty.channel.Channel;
 import io.netty.channel.socket.DatagramChannel;
 import org.traccar.BaseProtocolDecoder;
-import org.traccar.session.DeviceSession;
 import org.traccar.NetworkMessage;
 import org.traccar.Protocol;
 import org.traccar.helper.BitUtil;
@@ -32,15 +31,28 @@ import org.traccar.model.CellTower;
 import org.traccar.model.Network;
 import org.traccar.model.Position;
 import org.traccar.model.WifiAccessPoint;
+import org.traccar.session.DeviceSession;
 
 import java.net.SocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.Map;
 import java.util.regex.Pattern;
 
 public class EelinkProtocolDecoder extends BaseProtocolDecoder {
+
+    public static final int HEADER_EELINK = 0x6767;
+    public static final int HEADER_ITER = 0x2828;
+
+    private int header;
+    private final Map<Long, Integer> headers = new HashMap<>();
+
+    public int getHeader(long deviceId) {
+        return headers.get(deviceId);
+    }
 
     public EelinkProtocolDecoder(Protocol protocol) {
         super(protocol);
@@ -63,8 +75,10 @@ public class EelinkProtocolDecoder extends BaseProtocolDecoder {
     public static final int MSG_OBD_DATA = 0x17;
     public static final int MSG_OBD_BODY = 0x18;
     public static final int MSG_OBD_CODE = 0x19;
+    public static final int MSG_PARAM_SET = 0x1B;
     public static final int MSG_CAMERA_INFO = 0x1E;
     public static final int MSG_CAMERA_DATA = 0x1F;
+    public static final int MSG_IDLE_TIME = 0x3B;
 
     private String decodeAlarm(Short value) {
         return switch (value) {
@@ -72,14 +86,17 @@ public class EelinkProtocolDecoder extends BaseProtocolDecoder {
             case 0x02 -> Position.ALARM_SOS;
             case 0x03 -> Position.ALARM_LOW_BATTERY;
             case 0x04 -> Position.ALARM_VIBRATION;
+            case 0x05 -> Position.ALARM_MOVEMENT;
             case 0x08, 0x09 -> Position.ALARM_GPS_ANTENNA_CUT;
+            case 0x24 -> Position.ALARM_POWER_RESTORED;
             case 0x25 -> Position.ALARM_REMOVING;
             case 0x81 -> Position.ALARM_LOW_SPEED;
-            case 0x82 -> Position.ALARM_OVERSPEED;
+            case 0x80, 0x82 -> Position.ALARM_OVERSPEED;
             case 0x83 -> Position.ALARM_GEOFENCE_ENTER;
             case 0x84 -> Position.ALARM_GEOFENCE_EXIT;
             case 0x85 -> Position.ALARM_ACCIDENT;
             case 0x86 -> Position.ALARM_FALL_DOWN;
+            case 0x87 -> Position.ALARM_LOW_POWER;
             default -> null;
         };
     }
@@ -126,7 +143,7 @@ public class EelinkProtocolDecoder extends BaseProtocolDecoder {
 
             if (buf.readableBytes() >= 2 * 4) {
 
-                position.set(Position.KEY_BATTERY, buf.readUnsignedShort() * 0.001);
+                position.set(Position.KEY_BATTERY, buf.readUnsignedShort() / 1000.0);
 
                 position.set(Position.KEY_RSSI, buf.readUnsignedShort());
 
@@ -201,40 +218,49 @@ public class EelinkProtocolDecoder extends BaseProtocolDecoder {
         }
 
         if (BitUtil.check(flags, 4)) {
-            String mac = ByteBufUtil.hexDump(buf.readSlice(6)).replaceAll("(..)", "$1:");
-            network.addWifiAccessPoint(WifiAccessPoint.from(
-                    mac.substring(0, mac.length() - 1), buf.readUnsignedByte()));
+            if (header == HEADER_ITER) {
+                network.addCellTower(CellTower.from(
+                        mcc, mnc, buf.readUnsignedShort(), buf.readUnsignedInt(), buf.readUnsignedByte()));
+            } else {
+                String mac = ByteBufUtil.hexDump(buf.readSlice(6)).replaceAll("(..)", "$1:");
+                network.addWifiAccessPoint(WifiAccessPoint.from(
+                        mac.substring(0, mac.length() - 1), buf.readByte()));
+            }
         }
 
         if (BitUtil.check(flags, 5)) {
             String mac = ByteBufUtil.hexDump(buf.readSlice(6)).replaceAll("(..)", "$1:");
             network.addWifiAccessPoint(WifiAccessPoint.from(
-                    mac.substring(0, mac.length() - 1), buf.readUnsignedByte()));
+                    mac.substring(0, mac.length() - 1), buf.readByte()));
         }
 
         if (BitUtil.check(flags, 6)) {
             String mac = ByteBufUtil.hexDump(buf.readSlice(6)).replaceAll("(..)", "$1:");
             network.addWifiAccessPoint(WifiAccessPoint.from(
-                    mac.substring(0, mac.length() - 1), buf.readUnsignedByte()));
+                    mac.substring(0, mac.length() - 1), buf.readByte()));
         }
 
         if (BitUtil.check(flags, 7)) {
             buf.readUnsignedByte(); // radio access technology
             int count = buf.readUnsignedByte();
-            int lac = 0;
-            if (count > 0) {
+            int cellCount = BitUtil.to(count, 3);
+            if (cellCount > 0) {
                 mcc = buf.readUnsignedShort();
                 mnc = buf.readUnsignedShort();
-                lac = buf.readUnsignedShort(); // lac
+                int lac = buf.readUnsignedShort();
                 buf.readUnsignedShort(); // tac
-                buf.readUnsignedInt(); // cid
+                long cid = buf.readUnsignedInt();
                 buf.readUnsignedShort(); // ta
-            }
-            for (int i = 0; i < count; i++) {
-                int cid = buf.readUnsignedShort(); // physical cid
+                buf.readUnsignedShort(); // physical cid
                 buf.readUnsignedShort(); // e-arfcn
-                int rssi = buf.readUnsignedByte();
-                network.addCellTower(CellTower.from(mcc, mnc, lac, cid, rssi));
+                network.addCellTower(CellTower.from(mcc, mnc, lac, cid, buf.readByte()));
+                buf.skipBytes((cellCount - 1) * 5);
+            }
+            int wifiCount = BitUtil.between(count, 3, 7);
+            for (int i = 0; i < wifiCount; i++) {
+                String mac = ByteBufUtil.hexDump(buf.readSlice(6)).replaceAll("(..)", "$1:");
+                network.addWifiAccessPoint(WifiAccessPoint.from(
+                        mac.substring(0, mac.length() - 1), buf.readByte()));
             }
         }
 
@@ -242,17 +268,18 @@ public class EelinkProtocolDecoder extends BaseProtocolDecoder {
             position.setNetwork(network);
         }
 
+        int reportType = -1;
         if (type == MSG_WARNING) {
 
             position.addAlarm(decodeAlarm(buf.readUnsignedByte()));
 
         } else if (type == MSG_REPORT) {
 
-            buf.readUnsignedByte(); // report type
+            reportType = buf.readUnsignedByte();
 
         }
 
-        if (type == MSG_NORMAL || type == MSG_WARNING || type == MSG_REPORT) {
+        if (type == MSG_NORMAL || type == MSG_WARNING || type == MSG_REPORT || type == MSG_IDLE_TIME) {
 
             int status = buf.readUnsignedShort();
             position.setValid(BitUtil.check(status, 0));
@@ -264,7 +291,8 @@ public class EelinkProtocolDecoder extends BaseProtocolDecoder {
                 position.set(Position.KEY_MOTION, BitUtil.check(status, 9));
             }
             if (BitUtil.check(status, 5)) {
-                position.set(Position.KEY_BLOCKED, BitUtil.check(status, 6));
+                position.set(Position.KEY_BLOCKED,
+                        header == HEADER_ITER ? !BitUtil.check(status, 6) : BitUtil.check(status, 6));
             }
             if (BitUtil.check(status, 7)) {
                 position.set(Position.KEY_CHARGE, BitUtil.check(status, 8));
@@ -274,10 +302,34 @@ public class EelinkProtocolDecoder extends BaseProtocolDecoder {
 
         }
 
+        if (header == HEADER_ITER) {
+            if (type == MSG_REPORT) {
+                if (reportType == 1 || reportType == 2) {
+                    position.set(Position.KEY_IGNITION, reportType == 1);
+                }
+                position.set(Position.KEY_EVENT, reportType);
+            }
+            if (type == MSG_WARNING || type == MSG_REPORT) {
+                position.set(Position.KEY_ODOMETER, buf.readUnsignedInt());
+                position.set(Position.KEY_HOURS, buf.readUnsignedInt() * 1000L);
+            }
+            position.set(Position.KEY_BATTERY, buf.readUnsignedShort() / 1000.0);
+            position.set(Position.PREFIX_ADC + 1, buf.readUnsignedShort() / 100.0);
+            position.set(Position.PREFIX_ADC + 2, buf.readUnsignedShort() / 100.0);
+            if (type == MSG_NORMAL) {
+                position.set(Position.KEY_ODOMETER, buf.readUnsignedInt());
+                buf.skipBytes(20); // counters and reserved
+                position.set(Position.KEY_HOURS, buf.readUnsignedInt() * 1000L);
+            } else if (type == MSG_IDLE_TIME) {
+                position.set("idleTime", buf.readUnsignedShort());
+            }
+            return position;
+        }
+
         if (type == MSG_NORMAL) {
 
             if (buf.readableBytes() >= 2) {
-                position.set(Position.KEY_BATTERY, buf.readUnsignedShort() * 0.001);
+                position.set(Position.KEY_BATTERY, buf.readUnsignedShort() / 1000.0);
             }
 
             if (buf.readableBytes() >= 4) {
@@ -301,7 +353,7 @@ public class EelinkProtocolDecoder extends BaseProtocolDecoder {
 
             if (buf.readableBytes() >= 12) {
                 position.set(Position.PREFIX_TEMP + 1, buf.readShort() / 256.0);
-                position.set(Position.KEY_HUMIDITY, buf.readUnsignedShort() * 0.1);
+                position.set(Position.KEY_HUMIDITY, buf.readUnsignedShort() / 10.0);
                 position.set("illuminance", buf.readUnsignedInt() / 256.0);
                 position.set("co2", buf.readUnsignedInt());
             }
@@ -319,7 +371,7 @@ public class EelinkProtocolDecoder extends BaseProtocolDecoder {
                     buf.readUnsignedByte(); // reserved
                     buf.readUnsignedByte(); // model
                     buf.readUnsignedByte(); // version
-                    position.set("tag" + i + "Battery", buf.readUnsignedShort() * 0.001);
+                    position.set("tag" + i + "Battery", buf.readUnsignedShort() / 1000.0);
                     position.set("tag" + i + "Temp", buf.readShort() / 256.0);
                     position.set("tag" + i + "Data", buf.readUnsignedShort());
                 }
@@ -333,16 +385,16 @@ public class EelinkProtocolDecoder extends BaseProtocolDecoder {
 
     private static final Pattern PATTERN = new PatternBuilder()
             .text("Lat:")
-            .number("([NS])(d+.d+)")             // latitude
+            .number("([NS])(d+.d++)")            // latitude
             .any()
             .text("Lon:")
-            .number("([EW])(d+.d+)")             // longitude
+            .number("([EW])(d+.d++)")            // longitude
             .any()
             .text("Course:")
-            .number("(d+.d+)")                   // course
+            .number("(d+.d++)")                  // course
             .any()
             .text("Speed:")
-            .number("(d+.d+)")                   // speed
+            .number("(d+.d++)")                  // speed
             .any()
             .expression("Date ?Time:")
             .number("(dddd)-(dd)-(dd) ")         // date
@@ -354,10 +406,9 @@ public class EelinkProtocolDecoder extends BaseProtocolDecoder {
         Position position = new Position(getProtocolName());
         position.setDeviceId(deviceSession.getDeviceId());
 
-        position.set(Position.KEY_INDEX, index);
-
         buf.readUnsignedByte(); // type
-        buf.readUnsignedInt(); // uid
+        long uid = buf.readUnsignedInt();
+        position.set(Position.KEY_INDEX, header == HEADER_ITER ? uid : index);
 
         String sentence = buf.toString(StandardCharsets.UTF_8);
 
@@ -439,33 +490,36 @@ public class EelinkProtocolDecoder extends BaseProtocolDecoder {
             Channel channel, SocketAddress remoteAddress, ByteBuf buf,
             String uniqueId, DeviceSession deviceSession) throws Exception {
 
-        buf.skipBytes(2); // header
+        header = buf.readUnsignedShort();
         int type = buf.readUnsignedByte();
         buf = buf.readSlice(buf.readUnsignedShort());
         int index = buf.readUnsignedShort();
 
-        if (type != MSG_GPS && type != MSG_DATA) {
+        if (type == MSG_LOGIN && deviceSession == null) {
+            deviceSession = getDeviceSession(
+                    channel, remoteAddress, ByteBufUtil.hexDump(buf.readSlice(8)).substring(1));
+        }
+
+        if (deviceSession != null) {
+            headers.put(deviceSession.getDeviceId(), header);
+        }
+
+        if (channel != null && type != MSG_GPS && type != MSG_DATA) {
             ByteBuf content = Unpooled.buffer();
             if (type == MSG_LOGIN) {
                 content.writeInt((int) (System.currentTimeMillis() / 1000));
                 content.writeShort(1); // protocol version
                 content.writeByte(0); // action mask
+            } else if (header == HEADER_ITER && type == MSG_PARAM_SET) {
+                content.writeByte(0); // next
             }
             ByteBuf response = EelinkProtocolEncoder.encodeContent(
-                    channel instanceof DatagramChannel, uniqueId, type, index, content);
+                    channel instanceof DatagramChannel, header, uniqueId, type, index, content);
             content.release();
-            if (channel != null) {
-                channel.writeAndFlush(new NetworkMessage(response, remoteAddress));
-            }
+            channel.writeAndFlush(new NetworkMessage(response, remoteAddress));
         }
 
-        if (type == MSG_LOGIN) {
-
-            if (deviceSession == null) {
-                getDeviceSession(channel, remoteAddress, ByteBufUtil.hexDump(buf.readSlice(8)).substring(1));
-            }
-
-        } else {
+        if (type != MSG_LOGIN) {
 
             if (deviceSession == null) {
                 return null;
@@ -475,7 +529,7 @@ public class EelinkProtocolDecoder extends BaseProtocolDecoder {
 
                 return decodeOld(deviceSession, buf, type, index);
 
-            } else if (type >= MSG_NORMAL && type <= MSG_OBD_CODE) {
+            } else if (type >= MSG_NORMAL && type <= MSG_OBD_CODE || type == MSG_IDLE_TIME) {
 
                 return decodeNew(deviceSession, buf, type, index);
 

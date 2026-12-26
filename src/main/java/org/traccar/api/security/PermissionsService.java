@@ -1,5 +1,5 @@
 /*
- * Copyright 2022 - 2023 Anton Tananaev (anton@traccar.org)
+ * Copyright 2022 - 2026 Anton Tananaev (anton@traccar.org)
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -22,8 +22,10 @@ import org.traccar.model.Command;
 import org.traccar.model.Device;
 import org.traccar.model.Group;
 import org.traccar.model.GroupedModel;
+import org.traccar.model.LinkedDevice;
 import org.traccar.model.ManagedUser;
 import org.traccar.model.Notification;
+import org.traccar.model.Permission;
 import org.traccar.model.Schedulable;
 import org.traccar.model.Server;
 import org.traccar.model.User;
@@ -35,6 +37,7 @@ import org.traccar.storage.query.Condition;
 import org.traccar.storage.query.Request;
 
 import jakarta.inject.Inject;
+import java.util.List;
 import java.util.Objects;
 
 @RequestScoped
@@ -170,7 +173,8 @@ public class PermissionsService {
     public void checkUser(long userId, long managedUserId) throws StorageException, SecurityException {
         if (userId != managedUserId && !getUser(userId).getAdministrator()) {
             if (!getUser(userId).getManager()
-                    || storage.getPermissions(User.class, userId, ManagedUser.class, managedUserId).isEmpty()) {
+                    || storage.getPermissions(List.of(new Permission(
+                            User.class, userId, ManagedUser.class, managedUserId))).isEmpty()) {
                 throw new SecurityException("User access denied");
             }
         }
@@ -178,13 +182,18 @@ public class PermissionsService {
 
     public void checkUserUpdate(long userId, User before, User after) throws StorageException, SecurityException {
         if (before.getAdministrator() != after.getAdministrator()
+                || before.getTemporary() != after.getTemporary()
                 || before.getDeviceLimit() != after.getDeviceLimit()
-                || before.getUserLimit() != after.getUserLimit()) {
+                || before.getUserLimit() != after.getUserLimit()
+                || !Objects.equals(before.getLogin(), after.getLogin())) {
             checkAdmin(userId);
         }
         User user = userId > 0 ? getUser(userId) : null;
+        if (!after.getTemporary() && after.getEmail().contains(":")) {
+            throw new IllegalArgumentException();
+        }
         if (user != null && user.getExpirationTime() != null
-                && !Objects.equals(before.getExpirationTime(), after.getExpirationTime())
+                && (before.getId() == 0 || !Objects.equals(before.getExpirationTime(), after.getExpirationTime()))
                 && (after.getExpirationTime() == null
                 || user.getExpirationTime().compareTo(after.getExpirationTime()) < 0)) {
             checkAdmin(userId);
@@ -210,15 +219,17 @@ public class PermissionsService {
 
     public <T extends BaseModel> void checkPermission(
             Class<T> clazz, long userId, long objectId) throws StorageException, SecurityException {
-        if (!getUser(userId).getAdministrator() && !(clazz.equals(User.class) && userId == objectId)) {
-            var object = storage.getObject(clazz, new Request(
+        Class<? extends BaseModel> queryClass = clazz.equals(LinkedDevice.class) ? Device.class : clazz;
+        if (!getUser(userId).getAdministrator() && !(queryClass.equals(User.class) && userId == objectId)) {
+            var object = storage.getObject(queryClass, new Request(
                     new Columns.Include("id"),
                     new Condition.And(
                             new Condition.Equals("id", objectId),
                             new Condition.Permission(
-                                    User.class, userId, clazz.equals(User.class) ? ManagedUser.class : clazz))));
+                                    User.class, userId,
+                                    queryClass.equals(User.class) ? ManagedUser.class : queryClass))));
             if (object == null) {
-                throw new SecurityException(clazz.getSimpleName() + " access denied");
+                throw new SecurityException(queryClass.getSimpleName() + " access denied");
             }
         }
     }

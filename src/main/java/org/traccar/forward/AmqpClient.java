@@ -1,5 +1,5 @@
 /*
- * Copyright 2023 Anton Tananaev (anton@traccar.org)
+ * Copyright 2023 - 2026 Anton Tananaev (anton@traccar.org)
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -20,39 +20,74 @@ import com.rabbitmq.client.Channel;
 import com.rabbitmq.client.Connection;
 import com.rabbitmq.client.ConnectionFactory;
 import com.rabbitmq.client.MessageProperties;
+import com.rabbitmq.client.ShutdownSignalException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.net.URISyntaxException;
+import java.nio.charset.StandardCharsets;
 import java.security.KeyManagementException;
 import java.security.NoSuchAlgorithmException;
 import java.util.concurrent.TimeoutException;
 
 public class AmqpClient {
-    private final Channel channel;
+
+    private static final Logger LOGGER = LoggerFactory.getLogger(AmqpClient.class);
+
+    private final ConnectionFactory factory;
     private final String exchange;
     private final String topic;
+
+    private Connection connection;
+    private Channel channel;
 
     AmqpClient(String connectionUrl, String exchange, String topic) {
         this.exchange = exchange;
         this.topic = topic;
 
-        ConnectionFactory factory = new ConnectionFactory();
+        factory = new ConnectionFactory();
         try {
             factory.setUri(connectionUrl);
         } catch (NoSuchAlgorithmException | URISyntaxException | KeyManagementException e) {
             throw new RuntimeException("Error while setting URI for RabbitMQ connection factory", e);
         }
+    }
 
-        try {
-            Connection connection = factory.newConnection();
-            channel = connection.createChannel();
-            channel.exchangeDeclare(exchange, BuiltinExchangeType.TOPIC, true);
-        } catch (IOException | TimeoutException e) {
-            throw new RuntimeException("Error while creating and configuring RabbitMQ channel", e);
+    private void disconnect() {
+        if (connection != null) {
+            connection.abort();
+            connection = null;
+            channel = null;
         }
     }
 
-    public void publishMessage(String message) throws IOException {
-        channel.basicPublish(exchange, topic, MessageProperties.PERSISTENT_TEXT_PLAIN, message.getBytes());
+    private void connect() throws IOException, TimeoutException {
+        disconnect();
+        connection = factory.newConnection();
+        connection.addBlockedListener(
+                reason -> LOGGER.warn("AMQP connection blocked: {}", reason),
+                () -> LOGGER.info("AMQP connection unblocked"));
+        channel = connection.createChannel();
+        channel.addShutdownListener(cause -> {
+            if (!cause.isInitiatedByApplication()) {
+                LOGGER.warn("AMQP channel closed", cause);
+            }
+        });
+        channel.exchangeDeclare(exchange, BuiltinExchangeType.TOPIC, true);
+    }
+
+    public synchronized void publishMessage(String message) throws IOException {
+        try {
+            if (channel == null || !channel.isOpen()) {
+                connect();
+            }
+            channel.basicPublish(
+                    exchange, topic, MessageProperties.PERSISTENT_TEXT_PLAIN,
+                    message.getBytes(StandardCharsets.UTF_8));
+        } catch (IOException | TimeoutException | ShutdownSignalException e) {
+            disconnect();
+            throw new IOException("AMQP publish failed", e);
+        }
     }
 }

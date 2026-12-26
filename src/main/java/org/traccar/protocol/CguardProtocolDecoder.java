@@ -17,14 +17,15 @@ package org.traccar.protocol;
 
 import io.netty.channel.Channel;
 import org.traccar.BaseProtocolDecoder;
-import org.traccar.session.DeviceSession;
 import org.traccar.Protocol;
 import org.traccar.helper.Parser;
 import org.traccar.helper.PatternBuilder;
 import org.traccar.helper.UnitsConverter;
 import org.traccar.model.Position;
+import org.traccar.session.DeviceSession;
 
 import java.net.SocketAddress;
+import java.util.Locale;
 import java.util.regex.Pattern;
 
 public class CguardProtocolDecoder extends BaseProtocolDecoder {
@@ -39,10 +40,10 @@ public class CguardProtocolDecoder extends BaseProtocolDecoder {
             .number("(dd)(dd)(dd)")              // time (hhmmss)
             .number(":(-?d+.d+)")                // longitude
             .number(":(-?d+.d+)")                // latitude
-            .number(":(d+.?d*)")                 // speed
-            .number(":(?:NAN|(d+.?d*))")         // accuracy
-            .number(":(?:NAN|(d+.?d*))")         // course
-            .number(":(?:NAN|(d+.?d*))").optional() // altitude
+            .number(":(d+(?:.d*)?)")             // speed
+            .number(":(?:NAN|(d+(?:.d*)?))")     // accuracy
+            .number(":(?:NAN|(d+(?:.d*)?))")     // course
+            .number(":(?:NAN|(d+(?:.d*)?))").optional() // altitude
             .compile();
 
     private static final Pattern PATTERN_BC = new PatternBuilder()
@@ -104,7 +105,7 @@ public class CguardProtocolDecoder extends BaseProtocolDecoder {
                     }
                 }
                 case "PWR1" -> position.set(Position.KEY_POWER, Double.parseDouble(value));
-                default -> position.set(key.toLowerCase(), value);
+                default -> position.set(key.toLowerCase(Locale.ROOT), value);
             }
         }
 

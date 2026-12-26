@@ -17,13 +17,13 @@ package org.traccar.protocol;
 
 import io.netty.channel.Channel;
 import org.traccar.BaseProtocolDecoder;
-import org.traccar.session.DeviceSession;
 import org.traccar.Protocol;
 import org.traccar.helper.BitUtil;
 import org.traccar.helper.Parser;
 import org.traccar.helper.PatternBuilder;
 import org.traccar.helper.UnitsConverter;
 import org.traccar.model.Position;
+import org.traccar.session.DeviceSession;
 
 import java.net.SocketAddress;
 import java.util.regex.Pattern;
@@ -42,8 +42,8 @@ public class MiniFinderProtocolDecoder extends BaseProtocolDecoder {
             .compile();
 
     private static final Pattern PATTERN_STATE = new PatternBuilder()
-            .number("(d+.?d*),")                 // speed (km/h)
-            .number("(d+.?d*),")                 // course
+            .number("(d+(?:.d*)?),")             // speed (km/h)
+            .number("(d+(?:.d*)?),")             // course
             .number("(x+),")                     // flags
             .number("(-?d+.d+),")                // altitude (meters)
             .number("(d+),")                     // battery (percentage)
@@ -55,7 +55,7 @@ public class MiniFinderProtocolDecoder extends BaseProtocolDecoder {
             .any()                               // unknown 3 fields
             .compile();
 
-   private static final Pattern PATTERN_C = new PatternBuilder()
+    private static final Pattern PATTERN_C = new PatternBuilder()
             .text("!C,")
             .expression(PATTERN_FIX.pattern())
             .expression(PATTERN_STATE.pattern())
@@ -68,7 +68,7 @@ public class MiniFinderProtocolDecoder extends BaseProtocolDecoder {
             .expression(PATTERN_STATE.pattern())
             .number("(d+),")                     // satellites in use
             .number("(d+),")                     // satellites in view
-            .number("(d+.?d*)")                  // hdop
+            .number("(d+(?:.d*)?)")              // hdop
             .compile();
 
     private void decodeFix(Position position, Parser parser) {
