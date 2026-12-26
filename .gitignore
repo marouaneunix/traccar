@@ -12,3 +12,9 @@ out
 build
 .vscode
 bin
+deploy/.env
+deploy/.env.test
+deploy/conf/
+deploy/logs/
+deploy/media/
+deploy/data/
