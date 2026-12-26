@@ -17,11 +17,13 @@ package org.traccar.api.resource;
 
 import org.traccar.api.BaseResource;
 import org.traccar.dashboard.WalletClient;
+import org.traccar.model.DailySummary;
 import org.traccar.model.Device;
 import org.traccar.model.UserRestrictions;
 import org.traccar.storage.StorageException;
 import org.traccar.storage.query.Columns;
 import org.traccar.storage.query.Condition;
+import org.traccar.storage.query.Order;
 import org.traccar.storage.query.Request;
 
 import jakarta.inject.Inject;
@@ -35,6 +37,8 @@ import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import java.time.Duration;
 import java.util.Date;
+import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 @Path("dashboard")
@@ -117,5 +121,38 @@ public class DashboardResource extends BaseResource {
             }
             return response.build();
         }
+    }
+
+    /**
+     * Daily summaries (distance, driving time, engine hours, trips) of one device for days starting in the period,
+     * and the time up to which summaries exist. Days after summarizedUntil have no summary yet and are read from the
+     * live reports. Days before it without a row had no positions.
+     */
+    @Path("daily")
+    @GET
+    public Response getDailySummaries(
+            @QueryParam("deviceId") long deviceId,
+            @QueryParam("from") Date from, @QueryParam("to") Date to) throws StorageException {
+        permissionsService.checkRestriction(getUserId(), UserRestrictions::getDisableReports);
+        var device = getDevice(deviceId);
+        if (from == null || to == null || from.after(to)) {
+            return Response.status(Response.Status.BAD_REQUEST).entity(Map.of("error", "invalidPeriod")).build();
+        }
+        var days = storage.getObjects(DailySummary.class, new Request(
+                new Columns.All(),
+                Condition.merge(List.of(
+                        new Condition.Equals("deviceId", device.getId()),
+                        new Condition.Compare("startTime", ">=", from),
+                        new Condition.Compare("startTime", "<", to))),
+                new Order("startTime")));
+        var latest = storage.getObject(DailySummary.class, new Request(
+                new Columns.Include("endTime"),
+                new Condition.Equals("deviceId", device.getId()),
+                new Order("startTime", true, 1)));
+        var result = new HashMap<String, Object>();
+        result.put("deviceId", device.getId());
+        result.put("summarizedUntil", latest != null ? latest.getEndTime() : null);
+        result.put("days", days);
+        return Response.ok(result).header("Cache-Control", "no-store").build();
     }
 }

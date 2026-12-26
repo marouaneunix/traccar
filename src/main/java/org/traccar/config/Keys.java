@@ -30,6 +30,26 @@ public final class Keys {
             "wallet.cacheSeconds", List.of(KeyType.CONFIG), 300);
 
     /**
+     * Number of days of detailed positions and events to keep. Every night, positions and events from days older
+     * than this are deleted, but only for days that already have a daily summary (distance, driving time and engine
+     * hours per device), which is kept forever. A device's latest position and positions still referenced by kept
+     * events are never deleted. 0 (the default) keeps everything.
+     */
+    public static final ConfigKey<Integer> HISTORY_DAYS = new IntegerConfigKey(
+            "history.days", List.of(KeyType.CONFIG), 0);
+
+    /**
+     * Time zone that decides where a day starts and ends for daily summaries and history deletion, for example
+     * Africa/Casablanca. Defaults to the server timezone attribute, then the system time zone.
+     */
+    public static final ConfigKey<String> HISTORY_TIMEZONE = new StringConfigKey(
+            "history.timezone", List.of(KeyType.CONFIG));
+
+    /** Local hour (0-23, in history.timezone) when the nightly summary and deletion run. Default 3. */
+    public static final ConfigKey<Integer> HISTORY_HOUR = new IntegerConfigKey(
+            "history.hour", List.of(KeyType.CONFIG), 3);
+
+    /**
      * Network interface for the protocol. If not specified, the server will bind to all interfaces. Multiple addresses
      * (for example, one IPv4 and one IPv6) can be supplied as a comma-separated list.
      */

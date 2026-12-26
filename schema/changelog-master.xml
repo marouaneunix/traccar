@@ -42,5 +42,6 @@
   <include file="changelog-6.18.0.xml" relativeToChangelogFile="true" />
 
   <include file="changelog-wallet-dashboard.xml" relativeToChangelogFile="true" />
+  <include file="changelog-history-daily-summary.xml" relativeToChangelogFile="true" />
 
 </databaseChangeLog>
