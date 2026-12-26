@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+  xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+  xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+                      http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-3.4.xsd"
+  logicalFilePath="changelog-fork-6.13.0-device-link">
+
+  <!--
+    The fork's production database ran an early version of the upstream changelog-6.13.0 changeset,
+    before upstream added tc_device_device to it. Liquibase will not run that changeset again, so the
+    table is created here. On a new database changelog-6.13.0 has not run yet, so this is marked as ran.
+  -->
+  <changeSet author="author" id="changelog-fork-6.13.0-device-link">
+
+    <preConditions onFail="MARK_RAN">
+      <changeSetExecuted changeLogFile="changelog-6.13.0" id="changelog-6.13.0" author="author" />
+      <not>
+        <tableExists tableName="tc_device_device" />
+      </not>
+    </preConditions>
+
+    <createTable tableName="tc_device_device">
+      <column name="deviceid" type="INT">
+        <constraints nullable="false" />
+      </column>
+      <column name="linkeddeviceid" type="INT">
+        <constraints nullable="false" />
+      </column>
+    </createTable>
+
+    <addForeignKeyConstraint baseTableName="tc_device_device" baseColumnNames="deviceid" constraintName="fk_device_device_deviceid" onDelete="CASCADE" referencedColumnNames="id" referencedTableName="tc_devices" />
+
+  </changeSet>
+
+</databaseChangeLog>

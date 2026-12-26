@@ -1,23 +1,24 @@
 package org.traccar.api.resource;
 
-import jakarta.ws.rs.ForbiddenException;
 import org.junit.jupiter.api.Test;
 import org.traccar.api.BaseObjectResource;
 import org.traccar.api.security.PermissionsService;
-import org.traccar.dashboard.WalletTokenStore;
-import org.traccar.helper.LogAction;
+import org.traccar.broadcast.BroadcastService;
 import org.traccar.config.Config;
+import org.traccar.dashboard.WalletTokenStore;
 import org.traccar.handler.ComputedAttributesHandler;
+import org.traccar.handler.ComputedAttributesProvider;
+import org.traccar.helper.LogAction;
 import org.traccar.model.Attribute;
 import org.traccar.model.Permission;
 import org.traccar.model.Position;
 import org.traccar.model.User;
 import org.traccar.session.cache.CacheManager;
-import org.traccar.session.ConnectionManager;
 import org.traccar.storage.MemoryStorage;
 import org.traccar.storage.query.Columns;
 import org.traccar.storage.query.Request;
 
+import jakarta.ws.rs.ForbiddenException;
 import java.util.List;
 import java.util.Set;
 
@@ -84,20 +85,22 @@ public class WalletAttributeAccessTest {
         var normal = add(storage, "label", "'vehicle'");
         var cache = mock(CacheManager.class);
         when(cache.getDeviceObjects(1, Attribute.class)).thenReturn(Set.of(token, normal));
-        var handler = new ComputedAttributesHandler.Late(new Config(), cache);
+        var handler = new ComputedAttributesHandler.Late(
+                cache, new ComputedAttributesProvider(new Config(), cache));
         var position = new Position();
         position.setDeviceId(1);
         handler.onPosition(position, processed -> { });
         assertFalse(position.hasAttribute("wallet_token"));
         assertEquals("vehicle", position.getString("label"));
     }
+
     @Test
     public void testExistingCreateAndUpdateWorkflowSuppliesToken() throws Exception {
         var storage = new MemoryStorage();
         var resource = new TestResource(storage, mock(PermissionsService.class));
         for (var entry : java.util.Map.of(
                 "cacheManager", mock(CacheManager.class),
-                "connectionManager", mock(ConnectionManager.class),
+                "broadcastService", mock(BroadcastService.class),
                 "actionLogger", mock(LogAction.class)).entrySet()) {
             var field = BaseObjectResource.class.getDeclaredField(entry.getKey());
             field.setAccessible(true);
