@@ -1,5 +1,5 @@
 /*
- * Copyright 2019 - 2025 Anton Tananaev (anton@traccar.org)
+ * Copyright 2019 - 2026 Anton Tananaev (anton@traccar.org)
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -19,8 +19,7 @@ import java.util.List;
 
 public final class Keys {
 
-    private Keys() {
-    }
+    private Keys() {}
 
     /** Wallet API token. Keep this in server configuration or environment variables, never device attributes. */
     public static final ConfigKey<String> WALLET_TOKEN = new StringConfigKey(
@@ -31,7 +30,8 @@ public final class Keys {
             "wallet.cacheSeconds", List.of(KeyType.CONFIG), 300);
 
     /**
-     * Network interface for the protocol. If not specified, the server will bind to all interfaces.
+     * Network interface for the protocol. If not specified, the server will bind to all interfaces. Multiple addresses
+     * (for example, one IPv4 and one IPv6) can be supplied as a comma-separated list.
      */
     public static final ConfigSuffix<String> PROTOCOL_ADDRESS = new StringConfigSuffix(
             ".address",
@@ -41,7 +41,7 @@ public final class Keys {
      * Port number for the protocol. Most protocols use TCP on the transport layer. Some protocols use UDP. Some
      * support both TCP and UDP.
      */
-    public static final ConfigSuffix<Integer> PROTOCOL_PORT = new PortConfigSuffix(
+    public static final ConfigSuffix<Integer> PROTOCOL_PORT = new ProtocolConfig.PortSuffix(
             ".port",
             List.of(KeyType.CONFIG));
 
@@ -214,6 +214,37 @@ public final class Keys {
             List.of(KeyType.CONFIG));
 
     /**
+     * Speed units for the protocol. Possible values: knots (default), kmh, mps, mph.
+     */
+    public static final ConfigSuffix<String> PROTOCOL_SPEED = new StringConfigSuffix(
+            ".speed",
+            List.of(KeyType.CONFIG));
+
+    /**
+     * Custom format string 0 for GlobalSat protocol.
+     */
+    public static final ConfigSuffix<String> PROTOCOL_FORMAT_0 = new StringConfigSuffix(
+            ".format0",
+            List.of(KeyType.CONFIG),
+            "TSPRXAB27GHKLMnaicz*U!");
+
+    /**
+     * Custom format string 1 for GlobalSat protocol.
+     */
+    public static final ConfigSuffix<String> PROTOCOL_FORMAT_1 = new StringConfigSuffix(
+            ".format1",
+            List.of(KeyType.CONFIG),
+            "SARY*U!");
+
+    /**
+     * Custom report columns for Genx protocol.
+     */
+    public static final ConfigSuffix<String> PROTOCOL_REPORT_COLUMNS = new StringConfigSuffix(
+            ".reportColumns",
+            List.of(KeyType.CONFIG),
+            "1,2,3,4");
+
+    /**
      * Protocol type for Suntech.
      */
     public static final ConfigKey<Integer> PROTOCOL_TYPE = new IntegerConfigKey(
@@ -336,7 +367,8 @@ public final class Keys {
      */
     public static final ConfigKey<Integer> SERVER_TIMEOUT = new IntegerConfigKey(
             "server.timeout",
-            List.of(KeyType.CONFIG));
+            List.of(KeyType.CONFIG),
+            1800);
 
     /**
      * Send device responses immediately before writing it in the database.
@@ -404,6 +436,31 @@ public final class Keys {
             0.0);
 
     /**
+     * Distance in meters at which a linked device entering this range triggers a proximity enter event. 0 to disable.
+     */
+    public static final ConfigKey<Double> EVENT_PROXIMITY_ENTER_DISTANCE = new DoubleConfigKey(
+            "proximityEnterDistance",
+            List.of(KeyType.DEVICE),
+            0.0);
+
+    /**
+     * Distance in meters at which a linked device leaving this range triggers a proximity exit event. 0 to disable.
+     */
+    public static final ConfigKey<Double> EVENT_PROXIMITY_EXIT_DISTANCE = new DoubleConfigKey(
+            "proximityExitDistance",
+            List.of(KeyType.DEVICE),
+            0.0);
+
+    /**
+     * Distance in meters that defines "near" for the unaccompanied motion event. If the device starts moving with no
+     * linked device within this distance, an event is generated. 0 to disable.
+     */
+    public static final ConfigKey<Double> EVENT_UNACCOMPANIED_DISTANCE = new DoubleConfigKey(
+            "unaccompaniedDistance",
+            List.of(KeyType.DEVICE),
+            0.0);
+
+    /**
      * Disable device sharing on the server.
      */
     public static final ConfigKey<Boolean> DEVICE_SHARE_DISABLE = new BooleanConfigKey(
@@ -434,6 +491,15 @@ public final class Keys {
             List.of(KeyType.CONFIG));
 
     /**
+     * Check the straight line segment between consecutive positions for geofence boundary crossings, so a visit is
+     * detected even if no position was received inside the geofence (e.g. long reporting intervals).
+     */
+    public static final ConfigKey<Boolean> EVENT_GEOFENCE_SEGMENT_CROSSING = new BooleanConfigKey(
+            "event.geofence.segmentCrossing",
+            List.of(KeyType.CONFIG),
+            false);
+
+    /**
      * Driver behavior acceleration threshold. Value is in meter per second squared.
      */
     public static final ConfigKey<Double> EVENT_BEHAVIOR_ACCELERATION_THRESHOLD = new DoubleConfigKey(
@@ -454,6 +520,14 @@ public final class Keys {
             "event.ignoreDuplicateAlerts",
             List.of(KeyType.CONFIG),
             true);
+
+    /**
+     * Generate device connection status events (deviceOnline, deviceOffline, deviceUnknown) on status changes.
+     */
+    public static final ConfigKey<Boolean> EVENT_STATUS_ENABLE = new BooleanConfigKey(
+            "event.status.enable",
+            List.of(KeyType.CONFIG, KeyType.DEVICE),
+            false);
 
     /**
      * If the speed is above specified value, the object is considered to be in motion. Default value is 0.01 knots.
@@ -515,11 +589,21 @@ public final class Keys {
             "./schema/changelog-master.xml");
 
     /**
-     * Database connection pool size. Default value is defined by the HikariCP library.
+     * Database connection pool size.
      */
     public static final ConfigKey<Integer> DATABASE_MAX_POOL_SIZE = new IntegerConfigKey(
             "database.maxPoolSize",
-            List.of(KeyType.CONFIG));
+            List.of(KeyType.CONFIG),
+            20);
+
+    /**
+     * Number of rows fetched per round trip for streamed queries (position history and exports). On PostgreSQL this
+     * enables a server-side cursor so results are not fully buffered in memory.
+     */
+    public static final ConfigKey<Integer> DATABASE_STREAM_FETCH_SIZE = new IntegerConfigKey(
+            "database.streamFetchSize",
+            List.of(KeyType.CONFIG),
+            1000);
 
     /**
      * SQL query to check connection status. Default value is 'SELECT 1'. For Oracle database you can use
@@ -535,13 +619,6 @@ public final class Keys {
      */
     public static final ConfigKey<Boolean> DATABASE_SAVE_ORIGINAL = new BooleanConfigKey(
             "database.saveOriginal",
-            List.of(KeyType.CONFIG));
-
-    /**
-     * Throttle unknown device database queries when it sends repeated requests.
-     */
-    public static final ConfigKey<Boolean> DATABASE_THROTTLE_UNKNOWN = new BooleanConfigKey(
-            "database.throttleUnknown",
             List.of(KeyType.CONFIG));
 
     /**
@@ -573,11 +650,62 @@ public final class Keys {
             List.of(KeyType.CONFIG), "\\w{3,15}");
 
     /**
+     * Limit latest position and device position cache queries to a certain time period in seconds.
+     * Useful for TimescaleDB to avoid scanning all time chunks. Default value is 7776000 seconds (90 days).
+     * Zero value disables the limit.
+     */
+    public static final ConfigKey<Long> DATABASE_POSITION_PERIOD = new LongConfigKey(
+            "database.positionPeriod",
+            List.of(KeyType.CONFIG), 7776000L);
+
+    /**
      * Store empty messages as positions. For example, heartbeats.
      */
     public static final ConfigKey<Boolean> DATABASE_SAVE_EMPTY = new BooleanConfigKey(
             "database.saveEmpty",
             List.of(KeyType.CONFIG));
+
+    /**
+     * Maximum lifetime in milliseconds of a connection in the pool.
+     */
+    public static final ConfigKey<Integer> DATABASE_MAX_LIFETIME = new IntegerConfigKey(
+            "database.maxLifetime",
+            List.of(KeyType.CONFIG));
+
+    /**
+     * Flush interval for position inserts in milliseconds. Set to 0 to write each position immediately.
+     */
+    public static final ConfigKey<Long> DATABASE_POSITION_BATCH_INTERVAL = new LongConfigKey(
+            "database.positionBatchInterval",
+            List.of(KeyType.CONFIG),
+            100L);
+
+    /**
+     * Maximum number of positions written in a single batch. Default value is 100, which is safe across all supported
+     * databases including SQL Server (with its 2100 parameter limit). Postgres and MySQL can typically handle much
+     * larger batches; raise this for higher drain rate on busy servers.
+     */
+    public static final ConfigKey<Integer> DATABASE_POSITION_BATCH_SIZE = new IntegerConfigKey(
+            "database.positionBatchSize",
+            List.of(KeyType.CONFIG),
+            100);
+
+    /**
+     * Maximum number of concurrent position batch writers.
+     */
+    public static final ConfigKey<Integer> DATABASE_POSITION_BATCH_THREADS = new IntegerConfigKey(
+            "database.positionBatchThreads",
+            List.of(KeyType.CONFIG),
+            4);
+
+    /**
+     * Delay processing updates to device status and latest position by this many milliseconds, merging updates
+     * per device. Zero disables buffering. Pending device state can be lost on a crash.
+     */
+    public static final ConfigKey<Long> DATABASE_DEVICE_UPDATE_INTERVAL = new LongConfigKey(
+            "database.deviceUpdateInterval",
+            List.of(KeyType.CONFIG),
+            0L);
 
     /**
      * Device limit for self registered users. Default value is -1, which indicates no limit.
@@ -678,10 +806,11 @@ public final class Keys {
      * List of OpenID Connect clients for the built-in provider.
      * Value should be a comma-separated list of 'clientId:clientSecret:redirectUri' entries.
      * Multiple redirect URIs can be specified using '|' as a separator.
+     * A user attribute overrides the global list and only allows authorization for that user.
      */
     public static final ConfigKey<String> OPENID_CLIENTS = new StringConfigKey(
             "openid.clients",
-            List.of(KeyType.CONFIG));
+            List.of(KeyType.CONFIG, KeyType.USER));
 
     /**
      * Force OpenID Connect authentication. When enabled, the Traccar login page will be skipped
@@ -689,6 +818,15 @@ public final class Keys {
      */
     public static final ConfigKey<Boolean> OPENID_FORCE = new BooleanConfigKey(
             "openid.force",
+            List.of(KeyType.CONFIG));
+
+    /**
+     * Allow new users authenticated via OpenID Connect to be auto-created even when the server
+     * registration setting is disabled. When false, OpenID logins for unknown users are rejected
+     * unless the server has registration enabled.
+     */
+    public static final ConfigKey<Boolean> OPENID_ALLOW_REGISTRATION = new BooleanConfigKey(
+            "openid.allowRegistration",
             List.of(KeyType.CONFIG));
 
     /**
@@ -759,8 +897,8 @@ public final class Keys {
      * This option will only work if your OpenID provider supports the groups scope.
      */
     public static final ConfigKey<String> OPENID_ALLOW_GROUP = new StringConfigKey(
-        "openid.allowGroup",
-        List.of(KeyType.CONFIG));
+            "openid.allowGroup",
+            List.of(KeyType.CONFIG));
 
     /**
      * OpenID Connect group to grant admin access.
@@ -796,6 +934,15 @@ public final class Keys {
             "media.path",
             List.of(KeyType.CONFIG),
             "./media");
+
+    /**
+     * Maximum size in bytes of a single media buffer (photo, audio or video) that a protocol decoder accumulates from
+     * a device. Transfers larger than this limit are dropped. Only one media buffer is kept per connection.
+     */
+    public static final ConfigKey<Integer> MEDIA_BUFFER_SIZE = new IntegerConfigKey(
+            "media.bufferSize",
+            List.of(KeyType.CONFIG),
+            32 * 1024 * 1024);
 
     /**
      * Optional parameter to specify a network interface for the web interface to bind to. By default, the server will
@@ -853,12 +1000,12 @@ public final class Keys {
             List.of(KeyType.CONFIG));
 
     /**
-     * Server debug version of the web app. Not recommended to use for performance reasons. It is intended to be used
-     * for development and debugging purposes.
+     * Include stack traces in API error responses. Disable to return only error messages.
      */
-    public static final ConfigKey<Boolean> WEB_DEBUG = new BooleanConfigKey(
-            "web.debug",
-            List.of(KeyType.CONFIG));
+    public static final ConfigKey<Boolean> WEB_SHOW_STACK_TRACES = new BooleanConfigKey(
+            "web.showStackTraces",
+            List.of(KeyType.CONFIG),
+            true);
 
     /**
      * A token to log in as a virtual admin account. Can be used to restore access in case of issues with regular
@@ -913,6 +1060,49 @@ public final class Keys {
             List.of(KeyType.CONFIG));
 
     /**
+     * Raw data forwarding TCP connect timeout in milliseconds. Defaults to 5000.
+     */
+    public static final ConfigKey<Integer> SERVER_FORWARD_CONNECT_TIMEOUT = new IntegerConfigKey(
+            "server.forward.connectTimeout",
+            List.of(KeyType.CONFIG),
+            5000);
+
+    /**
+     * Raw data forwarding TCP write timeout in milliseconds. Defaults to 5000.
+     */
+    public static final ConfigKey<Integer> SERVER_FORWARD_WRITE_TIMEOUT = new IntegerConfigKey(
+            "server.forward.writeTimeout",
+            List.of(KeyType.CONFIG),
+            5000);
+
+    /**
+     * List of protocols to forward raw data for. If not specified, raw data is forwarded for all protocols.
+     * The value is a comma-separated list of protocol names.
+     * Example value: teltonika,osmand
+     */
+    public static final ConfigKey<String> SERVER_FORWARD_PROTOCOLS = new StringConfigKey(
+            "server.forward.protocols",
+            List.of(KeyType.CONFIG));
+
+    /**
+     * Connect timeout for the shared HTTP client in milliseconds, used for notifications and other outgoing
+     * HTTP requests. Defaults to 5000.
+     */
+    public static final ConfigKey<Integer> CLIENT_CONNECT_TIMEOUT = new IntegerConfigKey(
+            "client.connectTimeout",
+            List.of(KeyType.CONFIG),
+            5000);
+
+    /**
+     * Read timeout for the shared HTTP client in milliseconds, used for notifications and other outgoing
+     * HTTP requests. Defaults to 5000.
+     */
+    public static final ConfigKey<Integer> CLIENT_READ_TIMEOUT = new IntegerConfigKey(
+            "client.readTimeout",
+            List.of(KeyType.CONFIG),
+            5000);
+
+    /**
      * Position forwarding format. Available options are "url", "json" and "kafka". Default is "url".
      */
     public static final ConfigKey<String> FORWARD_TYPE = new StringConfigKey(
@@ -946,6 +1136,7 @@ public final class Keys {
 
     /**
      * Additional HTTP header that can be used for authorization.
+     * Global headers are only used when forwarding to the globally configured URL.
      */
     public static final ConfigKey<String> FORWARD_HEADER = new StringConfigKey(
             "forward.header",
@@ -1056,7 +1247,8 @@ public final class Keys {
      */
     public static final ConfigKey<Boolean> MAIL_SMTP_IGNORE_USER_CONFIG = new BooleanConfigKey(
             "mail.smtp.ignoreUserConfig",
-            List.of(KeyType.CONFIG));
+            List.of(KeyType.CONFIG),
+            true);
 
     /**
      * The SMTP server to connect to.
@@ -1148,6 +1340,14 @@ public final class Keys {
             List.of(KeyType.CONFIG, KeyType.USER));
 
     /**
+     * SMTP connect, read and write timeout in milliseconds.
+     */
+    public static final ConfigKey<Integer> MAIL_SMTP_TIMEOUT = new IntegerConfigKey(
+            "mail.smtp.timeout",
+            List.of(KeyType.CONFIG),
+            5000);
+
+    /**
      * SMS API service full URL. Enables SMS commands and notifications.
      */
     public static final ConfigKey<String> SMS_HTTP_URL = new StringConfigKey(
@@ -1229,6 +1429,14 @@ public final class Keys {
             List.of(KeyType.CONFIG));
 
     /**
+     * Enable Google Find Hub command sender.
+     */
+    public static final ConfigKey<Boolean> COMMAND_FIND_HUB_ENABLE = new BooleanConfigKey(
+            "command.findHub.enable",
+            List.of(KeyType.CONFIG),
+            false);
+
+    /**
      * Google Find Hub service URL.
      */
     public static final ConfigKey<String> COMMAND_FIND_HUB_URL = new StringConfigKey(
@@ -1275,6 +1483,16 @@ public final class Keys {
             List.of(KeyType.CONFIG));
 
     /**
+     * Firebase message delivery mode. Supported values are {@code direct} (notification payload only,
+     * default and current behavior), {@code data} (data-only payload for the client app to handle),
+     * and {@code mixed} (both notification and data payloads).
+     */
+    public static final ConfigKey<String> NOTIFICATOR_FIREBASE_MODE = new StringConfigKey(
+            "notificator.firebase.mode",
+            List.of(KeyType.CONFIG),
+            "direct");
+
+    /**
      * Pushover notification user name.
      */
     public static final ConfigKey<String> NOTIFICATOR_PUSHOVER_USER = new StringConfigKey(
@@ -1307,6 +1525,20 @@ public final class Keys {
      */
     public static final ConfigKey<Boolean> NOTIFICATOR_TELEGRAM_SEND_LOCATION = new BooleanConfigKey(
             "notificator.telegram.sendLocation",
+            List.of(KeyType.CONFIG, KeyType.USER));
+
+    /**
+     * Telegram notification proxy URL.
+     */
+    public static final ConfigKey<String> NOTIFICATOR_TELEGRAM_PROXY_URL = new StringConfigKey(
+            "notificator.telegram.proxy.url",
+            List.of(KeyType.CONFIG));
+
+    /**
+     * Telegram notification base URL.
+     */
+    public static final ConfigKey<String> NOTIFICATOR_TELEGRAM_BASE_URL = new StringConfigKey(
+            "notificator.telegram.base.url",
             List.of(KeyType.CONFIG));
 
     /**
@@ -1374,12 +1606,64 @@ public final class Keys {
             List.of(KeyType.CONFIG));
 
     /**
+     * Enable server-side Excel report generation for downloads and email attachments. Disabled by default.
+     */
+    public static final ConfigKey<Boolean> REPORT_EXCEL_ENABLED = new BooleanConfigKey(
+            "report.excel.enabled",
+            List.of(KeyType.CONFIG));
+
+    /**
+     * Per-user report token bucket capacity, refilled gradually over one minute.
+     * Applies to authenticated API requests with both from and to query parameters, per server instance.
+     * Set to 0 to disable.
+     */
+    public static final ConfigKey<Integer> REPORT_RATE_LIMIT_MINUTE = new IntegerConfigKey(
+            "report.rateLimit.minute",
+            List.of(KeyType.CONFIG));
+
+    /**
+     * Per-user report token bucket capacity, refilled gradually over one hour.
+     * Applies to authenticated API requests with both from and to query parameters, per server instance.
+     * Set to 0 to disable.
+     */
+    public static final ConfigKey<Integer> REPORT_RATE_LIMIT_HOUR = new IntegerConfigKey(
+            "report.rateLimit.hour",
+            List.of(KeyType.CONFIG));
+
+    /**
+     * Per-user report token bucket capacity, refilled gradually over one day.
+     * Applies to authenticated API requests with both from and to query parameters, per server instance.
+     * Set to 0 to disable.
+     */
+    public static final ConfigKey<Integer> REPORT_RATE_LIMIT_DAY = new IntegerConfigKey(
+            "report.rateLimit.day",
+            List.of(KeyType.CONFIG));
+
+    /**
      * Maximum time period for reports in seconds. Can be useful to prevent users from requesting unreasonably long
      * reports. By default, there is no limit.
      */
     public static final ConfigKey<Long> REPORT_PERIOD_LIMIT = new LongConfigKey(
             "report.periodLimit",
             List.of(KeyType.CONFIG));
+
+    /**
+     * Maximum number of positions returned by a single history or export request. Prevents unbounded queries from
+     * loading an entire result set into memory. Set to 0 to disable the limit.
+     */
+    public static final ConfigKey<Integer> REPORT_MAX_POSITIONS = new IntegerConfigKey(
+            "report.maxPositions",
+            List.of(KeyType.CONFIG),
+            50000);
+
+    /**
+     * Maximum number of rows in a trips or stops report for on-demand geocoding, across all devices.
+     * Larger reports only use stored addresses. Set to 0 to disable report geocoding.
+     */
+    public static final ConfigKey<Integer> REPORT_GEOCODER_LIMIT = new IntegerConfigKey(
+            "report.geocoderLimit",
+            List.of(KeyType.CONFIG),
+            50);
 
     /**
      * Time threshold for fast reports. Fast reports are more efficient, but less accurate and missing some information.
@@ -1481,11 +1765,18 @@ public final class Keys {
             true);
 
     /**
+     * Filter positions outside the device calendar. Disable to retain private positions.
+     */
+    public static final ConfigKey<Boolean> FILTER_CALENDAR = new BooleanConfigKey(
+            "filter.calendar",
+            List.of(KeyType.CONFIG, KeyType.DEVICE));
+
+    /**
      * Filter invalid (valid field is set to false) positions.
      */
     public static final ConfigKey<Boolean> FILTER_INVALID = new BooleanConfigKey(
             "filter.invalid",
-            List.of(KeyType.CONFIG));
+            List.of(KeyType.CONFIG, KeyType.DEVICE));
 
     /**
      * Filter zero coordinates. Zero latitude and longitude are theoretically valid values, but in practice they
@@ -1493,14 +1784,14 @@ public final class Keys {
      */
     public static final ConfigKey<Boolean> FILTER_ZERO = new BooleanConfigKey(
             "filter.zero",
-            List.of(KeyType.CONFIG));
+            List.of(KeyType.CONFIG, KeyType.DEVICE));
 
     /**
      * Filter duplicate records (duplicates are detected by time value).
      */
     public static final ConfigKey<Boolean> FILTER_DUPLICATE = new BooleanConfigKey(
             "filter.duplicate",
-            List.of(KeyType.CONFIG));
+            List.of(KeyType.CONFIG, KeyType.DEVICE));
 
     /**
      * Filter messages that do not have GPS location. If they are not filtered, they will include the last known
@@ -1508,45 +1799,45 @@ public final class Keys {
      */
     public static final ConfigKey<Boolean> FILTER_OUTDATED = new BooleanConfigKey(
             "filter.outdated",
-            List.of(KeyType.CONFIG));
+            List.of(KeyType.CONFIG, KeyType.DEVICE));
 
     /**
-     * Filter records with fix time in the future. The value is specified in seconds. Records that have fix time more
-     * than the specified number of seconds later than current server time would be filtered out.
+     * Filter records with fix or device time in the future. The value is specified in seconds. Records that have fix
+     * or device time more than the specified number of seconds later than current server time would be filtered out.
      */
     public static final ConfigKey<Long> FILTER_FUTURE = new LongConfigKey(
             "filter.future",
-            List.of(KeyType.CONFIG),
+            List.of(KeyType.CONFIG, KeyType.DEVICE),
             86400L);
 
     /**
-     * Filter records with fix time in the past. The value is specified in seconds. Records that have fix time more
-     * than the specified number of seconds before current server time would be filtered out.
+     * Filter records with fix or device time in the past. The value is specified in seconds. Records that have fix
+     * or device time more than the specified number of seconds before current server time would be filtered out.
      */
     public static final ConfigKey<Long> FILTER_PAST = new LongConfigKey(
             "filter.past",
-            List.of(KeyType.CONFIG));
+            List.of(KeyType.CONFIG, KeyType.DEVICE));
 
     /**
      * Filter positions with accuracy less than specified value in meters.
      */
     public static final ConfigKey<Integer> FILTER_ACCURACY = new IntegerConfigKey(
             "filter.accuracy",
-            List.of(KeyType.CONFIG));
+            List.of(KeyType.CONFIG, KeyType.DEVICE));
 
     /**
      * Filter cell and wifi locations that are coming from geolocation provider.
      */
     public static final ConfigKey<Boolean> FILTER_APPROXIMATE = new BooleanConfigKey(
             "filter.approximate",
-            List.of(KeyType.CONFIG));
+            List.of(KeyType.CONFIG, KeyType.DEVICE));
 
     /**
      * Filter positions with exactly zero speed values.
      */
     public static final ConfigKey<Boolean> FILTER_STATIC = new BooleanConfigKey(
             "filter.static",
-            List.of(KeyType.CONFIG));
+            List.of(KeyType.CONFIG, KeyType.DEVICE));
 
     /**
      * Filter records by distance. The value is specified in meters. If the new position is closer than this value to
@@ -1554,7 +1845,7 @@ public final class Keys {
      */
     public static final ConfigKey<Integer> FILTER_DISTANCE = new IntegerConfigKey(
             "filter.distance",
-            List.of(KeyType.CONFIG));
+            List.of(KeyType.CONFIG, KeyType.DEVICE));
 
     /**
      * Filter records by Maximum Speed value in knots. Can be used to filter jumps to far locations even if Position
@@ -1564,39 +1855,37 @@ public final class Keys {
      */
     public static final ConfigKey<Integer> FILTER_MAX_SPEED = new IntegerConfigKey(
             "filter.maxSpeed",
-            List.of(KeyType.CONFIG));
+            List.of(KeyType.CONFIG, KeyType.DEVICE));
 
     /**
      * Filter position if time from previous position is less than specified value in seconds.
      */
     public static final ConfigKey<Integer> FILTER_MIN_PERIOD = new IntegerConfigKey(
             "filter.minPeriod",
-            List.of(KeyType.CONFIG));
+            List.of(KeyType.CONFIG, KeyType.DEVICE));
 
     /**
      * Throttle positions if the daily limit is exceeded for the device.
      */
     public static final ConfigKey<Integer> FILTER_DAILY_LIMIT = new IntegerConfigKey(
             "filter.dailyLimit",
+            List.of(KeyType.CONFIG, KeyType.DEVICE));
+
+    /**
+     * Throttle positions if the daily stored position limit is reached across all devices on this server.
+     * Uses filter.dailyLimitInterval for the throttling interval for each device.
+     * A zero or negative value disables the limit. The count resets daily and on server restart.
+     */
+    public static final ConfigKey<Integer> FILTER_GLOBAL_DAILY_LIMIT = new IntegerConfigKey(
+            "filter.globalDailyLimit",
             List.of(KeyType.CONFIG));
 
     /**
-     * Throttling interval if the limit is exceeded. The value is in seconds.
+     * Throttling interval if the device or global daily limit is exceeded. The value is in seconds.
      */
     public static final ConfigKey<Integer> FILTER_DAILY_LIMIT_INTERVAL = new IntegerConfigKey(
             "filter.dailyLimitInterval",
-            List.of(KeyType.CONFIG));
-
-    /**
-     * If false, the server expects all locations to come sequentially (for each device). Filter checks for duplicates,
-     * distance, speed, or time period only against the location that was last received by the server.
-     * If true, the server expects locations to come in random order (since a tracking device might go offline).
-     * Filter checks for duplicates, distance, speed, or time period against the preceding position.
-     * Important: setting this to true can cause potential performance issues.
-     */
-    public static final ConfigKey<Boolean> FILTER_RELATIVE = new BooleanConfigKey(
-            "filter.relative",
-            List.of(KeyType.CONFIG));
+            List.of(KeyType.CONFIG, KeyType.DEVICE));
 
     /**
      * Time limit for filtering in seconds. If the time difference between when the last position was received by the
@@ -1605,19 +1894,11 @@ public final class Keys {
      */
     public static final ConfigKey<Long> FILTER_SKIP_LIMIT = new LongConfigKey(
             "filter.skipLimit",
-            List.of(KeyType.CONFIG));
+            List.of(KeyType.CONFIG, KeyType.DEVICE));
 
     /**
-     * Enable attributes skipping. Attribute skipping can be enabled in the config or device attributes.
-     * If position contains any attribute mentioned in "filter.skipAttributes" config key, position is not filtered out.
-     */
-    public static final ConfigKey<Boolean> FILTER_SKIP_ATTRIBUTES_ENABLE = new BooleanConfigKey(
-            "filter.skipAttributes.enable",
-            List.of(KeyType.CONFIG));
-
-    /**
-     * Attribute skipping can be enabled in the config or device attributes.
-     * If position contains any attribute mentioned in "filter.skipAttributes" config key, position is not filtered out.
+     * List of attributes that prevent filtering. If any attribute mentioned in this config key changed value
+     * since the last position, the position is not filtered out.
      */
     public static final ConfigKey<String> FILTER_SKIP_ATTRIBUTES = new StringConfigKey(
             "filter.skipAttributes",
@@ -1629,7 +1910,7 @@ public final class Keys {
      */
     public static final ConfigKey<String> TIME_OVERRIDE = new StringConfigKey(
             "time.override",
-            List.of(KeyType.CONFIG));
+            List.of(KeyType.CONFIG, KeyType.DEVICE));
 
     /**
      * List of protocols to enable. If not specified, Traccar enables all protocols that have port numbers listed.
@@ -1639,6 +1920,14 @@ public final class Keys {
     public static final ConfigKey<String> PROTOCOLS_ENABLE = new StringConfigKey(
             "protocols.enable",
             List.of(KeyType.CONFIG));
+
+    /**
+     * Default transport when initializing protocol settings in the database: TCP, UDP, ALL, or DISABLED.
+     */
+    public static final ConfigKey<String> PROTOCOLS_DEFAULT_TRANSPORT = new StringConfigKey(
+            "protocols.defaultTransport",
+            List.of(KeyType.CONFIG),
+            "ALL");
 
     /**
      * List of protocols for overriding time. If not specified, override is applied globally. The list consists of
@@ -1656,6 +1945,15 @@ public final class Keys {
     public static final ConfigKey<Boolean> COORDINATES_FILTER = new BooleanConfigKey(
             "coordinates.filter",
             List.of(KeyType.CONFIG));
+
+    /**
+     * Replace coordinates of invalid (valid field is set to false) positions with the last known coordinates.
+     * Requires 'coordinates.filter' to be enabled. Disabled by default.
+     */
+    public static final ConfigKey<Boolean> COORDINATES_FILTER_INVALID = new BooleanConfigKey(
+            "coordinates.filterInvalid",
+            List.of(KeyType.CONFIG),
+            false);
 
     /**
      * Distance in meters. Distances below this value get handled as explained in 'coordinates.filter'.
@@ -1716,6 +2014,22 @@ public final class Keys {
             List.of(KeyType.CONFIG));
 
     /**
+     * Maximum number of parsed computed attribute expressions to cache. Zero disables caching.
+     */
+    public static final ConfigKey<Integer> PROCESSING_COMPUTED_ATTRIBUTES_CACHE_SIZE = new IntegerConfigKey(
+            "processing.computedAttributes.cacheSize",
+            List.of(KeyType.CONFIG),
+            128);
+
+    /**
+     * Cache computed attribute expressions shorter than this number of characters.
+     */
+    public static final ConfigKey<Integer> PROCESSING_COMPUTED_ATTRIBUTES_CACHE_THRESHOLD = new IntegerConfigKey(
+            "processing.computedAttributes.cacheThreshold",
+            List.of(KeyType.CONFIG),
+            1024);
+
+    /**
      * Enable local variables declaration.
      */
     public static final ConfigKey<Boolean> PROCESSING_COMPUTED_ATTRIBUTES_LOCAL_VARIABLES = new BooleanConfigKey(
@@ -1765,8 +2079,7 @@ public final class Keys {
      */
     public static final ConfigKey<String> GEOCODER_KEY = new StringConfigKey(
             "geocoder.key",
-            List.of(KeyType.CONFIG),
-            "pk.689d849289c8c63708068b2ff1f63b2d");
+            List.of(KeyType.CONFIG));
 
     /**
      * Language parameter for providers that support localization (e.g. Google and Nominatim).
@@ -1812,6 +2125,36 @@ public final class Keys {
             "geocoder.onRequest",
             List.of(KeyType.CONFIG),
             true);
+
+    /**
+     * Boolean flag to enable map matcher. When enabled, position coordinates are aligned to the nearest road segment
+     * before further processing.
+     */
+    public static final ConfigKey<Boolean> MAP_MATCHER_ENABLE = new BooleanConfigKey(
+            "mapMatcher.enable",
+            List.of(KeyType.CONFIG));
+
+    /**
+     * Map matcher provider type. Currently only "traccar" is supported.
+     */
+    public static final ConfigKey<String> MAP_MATCHER_TYPE = new StringConfigKey(
+            "mapMatcher.type",
+            List.of(KeyType.CONFIG),
+            "traccar");
+
+    /**
+     * Map matcher service URL.
+     */
+    public static final ConfigKey<String> MAP_MATCHER_URL = new StringConfigKey(
+            "mapMatcher.url",
+            List.of(KeyType.CONFIG));
+
+    /**
+     * Map matcher provider API key.
+     */
+    public static final ConfigKey<String> MAP_MATCHER_KEY = new StringConfigKey(
+            "mapMatcher.key",
+            List.of(KeyType.CONFIG));
 
     /**
      * Boolean flag to enable LBS location resolution. Some devices send cell tower information and Wi-Fi points when
@@ -1976,6 +2319,7 @@ public final class Keys {
 
     /**
      * Public URL for the web app. Used for notifications, report links, and OpenID Connect.
+     * Its path also sets the HTML base path when hosted behind a reverse proxy.
      * If not provided, Traccar will attempt to get a URL from the server IP address, but it might be a local address.
      */
     public static final ConfigKey<String> WEB_URL = new StringConfigKey(

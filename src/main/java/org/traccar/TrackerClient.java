@@ -1,5 +1,5 @@
 /*
- * Copyright 2022 - 2025 Anton Tananaev (anton@traccar.org)
+ * Copyright 2022 - 2026 Anton Tananaev (anton@traccar.org)
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -26,9 +26,9 @@ import io.netty.util.concurrent.GlobalEventExecutor;
 import org.traccar.config.Config;
 import org.traccar.config.Keys;
 
+import java.util.concurrent.TimeUnit;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLEngine;
-import java.util.concurrent.TimeUnit;
 
 public abstract class TrackerClient implements TrackerConnector {
 
@@ -36,8 +36,8 @@ public abstract class TrackerClient implements TrackerConnector {
     private final long interval;
 
     private final Bootstrap bootstrap;
+    private volatile boolean running;
 
-    private final int port;
     private final String address;
     private final String[] devices;
 
@@ -57,7 +57,6 @@ public abstract class TrackerClient implements TrackerConnector {
         secure = config.getBoolean(Keys.PROTOCOL_SSL.withPrefix(protocol));
         interval = config.getLong(Keys.PROTOCOL_INTERVAL.withPrefix(protocol));
         address = config.getString(Keys.PROTOCOL_ADDRESS.withPrefix(protocol));
-        port = config.getInteger(Keys.PROTOCOL_PORT.withPrefix(protocol), secure ? 443 : 80);
         devices = config.getString(Keys.PROTOCOL_DEVICES.withPrefix(protocol)).split("[, ]");
 
         BasePipelineFactory pipelineFactory = new BasePipelineFactory(this, config, protocol) {
@@ -103,15 +102,18 @@ public abstract class TrackerClient implements TrackerConnector {
     }
 
     @Override
-    public void start() throws Exception {
+    public void start(int port) throws Exception {
+        running = true;
         bootstrap.connect(address, port)
                 .syncUninterruptibly().channel().closeFuture().addListener(new GenericFutureListener<>() {
                     @Override
                     public void operationComplete(Future<? super Void> future) {
                         if (interval > 0) {
                             GlobalEventExecutor.INSTANCE.schedule(() -> {
-                                bootstrap.connect(address, port)
-                                        .syncUninterruptibly().channel().closeFuture().addListener(this);
+                                if (running) {
+                                    bootstrap.connect(address, port)
+                                            .syncUninterruptibly().channel().closeFuture().addListener(this);
+                                }
                             }, interval, TimeUnit.SECONDS);
                         }
                     }
@@ -120,6 +122,7 @@ public abstract class TrackerClient implements TrackerConnector {
 
     @Override
     public void stop() {
+        running = false;
         channelGroup.close().awaitUninterruptibly();
     }
 

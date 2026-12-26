@@ -15,8 +15,6 @@
  */
 package org.traccar.notification;
 
-import jakarta.inject.Inject;
-import jakarta.inject.Singleton;
 import org.apache.velocity.Template;
 import org.apache.velocity.VelocityContext;
 import org.apache.velocity.app.VelocityEngine;
@@ -26,6 +24,7 @@ import org.apache.velocity.tools.generic.NumberTool;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.traccar.api.signature.TokenManager;
+import org.traccar.api.signature.TokenPurpose;
 import org.traccar.config.Config;
 import org.traccar.config.Keys;
 import org.traccar.database.LocaleManager;
@@ -34,6 +33,8 @@ import org.traccar.model.Server;
 import org.traccar.model.User;
 import org.traccar.storage.StorageException;
 
+import jakarta.inject.Inject;
+import jakarta.inject.Singleton;
 import java.io.IOException;
 import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
@@ -60,7 +61,7 @@ public class TextTemplateFormatter {
         templatesRoot = config.getString(Keys.TEMPLATES_ROOT);
     }
 
-    public VelocityContext prepareContext(Server server, User user) {
+    public VelocityContext prepareContext(Server server, User user, TokenPurpose purpose) {
 
         VelocityContext velocityContext = new VelocityContext();
 
@@ -68,7 +69,7 @@ public class TextTemplateFormatter {
             velocityContext.put("user", user);
             velocityContext.put("timezone", UserUtil.getTimezone(server, user));
             try {
-                velocityContext.put("token", tokenManager.generateToken(user.getId()));
+                velocityContext.put("token", tokenManager.generateToken(user.getId(), null, purpose));
             } catch (IOException | GeneralSecurityException | StorageException e) {
                 LOGGER.warn("Token generation failed", e);
             }

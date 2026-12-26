@@ -17,12 +17,12 @@ package org.traccar.protocol;
 
 import io.netty.channel.Channel;
 import org.traccar.BaseProtocolDecoder;
-import org.traccar.session.DeviceSession;
 import org.traccar.Protocol;
 import org.traccar.helper.DateBuilder;
 import org.traccar.helper.Parser;
 import org.traccar.helper.PatternBuilder;
 import org.traccar.model.Position;
+import org.traccar.session.DeviceSession;
 
 import java.net.SocketAddress;
 import java.util.regex.Pattern;
@@ -42,8 +42,8 @@ public class OkoProtocolDecoder extends BaseProtocolDecoder {
             .expression("([NS]),")
             .number("(ddd)(dd.d+),")             // longitude
             .expression("([EW]),")
-            .number("(d+.?d*)?,")                // speed
-            .number("(d+.?d*)?,")                // course
+            .number("(d+(?:.d*)?)?,")            // speed
+            .number("(d+(?:.d*)?)?,")            // course
             .number("(dd)(dd)(dd),")             // date (ddmmyy)
             .number("(d+),")                     // satellites
             .number("(d+.d+|xx),")               // adc
@@ -59,7 +59,7 @@ public class OkoProtocolDecoder extends BaseProtocolDecoder {
         if (value.contains(".")) {
             return Double.parseDouble(value);
         } else {
-            return Integer.parseInt(value, 16) * 0.1;
+            return Integer.parseInt(value, 16) / 10.0;
         }
     }
 

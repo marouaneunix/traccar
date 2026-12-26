@@ -1,5 +1,5 @@
 /*
- * Copyright 2022 - 2025 Anton Tananaev (anton@traccar.org)
+ * Copyright 2022 - 2026 Anton Tananaev (anton@traccar.org)
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -15,11 +15,9 @@
  */
 package org.traccar.helper.model;
 
-import org.traccar.model.BaseModel;
 import org.traccar.model.Device;
 import org.traccar.model.Position;
 import org.traccar.model.User;
-import org.traccar.session.cache.CacheManager;
 import org.traccar.storage.Storage;
 import org.traccar.storage.StorageException;
 import org.traccar.storage.query.Columns;
@@ -27,20 +25,14 @@ import org.traccar.storage.query.Condition;
 import org.traccar.storage.query.Order;
 import org.traccar.storage.query.Request;
 
+import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
-import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 public final class PositionUtil {
 
-    private PositionUtil() {
-    }
-
-    public static boolean isLatest(CacheManager cacheManager, Position position) {
-        Position lastPosition = cacheManager.getPosition(position.getDeviceId());
-        return lastPosition == null || position.getFixTime().compareTo(lastPosition.getFixTime()) >= 0;
-    }
+    private PositionUtil() {}
 
     public static double calculateDistance(Position first, Position last, boolean useOdometer) {
         double distance;
@@ -55,33 +47,32 @@ public final class PositionUtil {
         return distance;
     }
 
-    public static List<Position> getPositions(
-            Storage storage, long deviceId, Date from, Date to) throws StorageException {
-        try (var positions = getPositionsStream(storage, deviceId, from, to)) {
-            return positions.toList();
-        }
-    }
-
     public static Stream<Position> getPositionsStreamWithExtra(
-            Storage storage, long deviceId, Date from, Date to) throws StorageException {
-        Stream<Position> extraStream = storage.getObjectsStream(Position.class, new Request(
-                new Columns.All(),
-                new Condition.And(
-                        new Condition.Equals("deviceId", deviceId),
-                        new Condition.Compare("fixTime", "<", from)),
+            Storage storage, long deviceId, Date from, Date to, Date minTime) throws StorageException {
+        if (minTime != null && from.before(minTime)) {
+            from = minTime;
+        }
+        var conditions = new ArrayList<Condition>();
+        conditions.add(new Condition.Equals("deviceId", deviceId));
+        conditions.add(new Condition.Compare("fixTime", "<", from));
+        if (minTime != null) {
+            conditions.add(new Condition.Compare("fixTime", ">", minTime));
+        }
+        Position extra = storage.getObject(Position.class, new Request(
+                new Columns.Include("fixTime"),
+                Condition.merge(conditions),
                 new Order("fixTime", true, 1)));
-        Stream<Position> positions = getPositionsStream(storage, deviceId, from, to);
-        return Stream.concat(extraStream, positions);
+        return getPositionsStream(storage, deviceId, extra != null ? extra.getFixTime() : from, to, 0, 0);
     }
 
     public static Stream<Position> getPositionsStream(
-            Storage storage, long deviceId, Date from, Date to) throws StorageException {
+            Storage storage, long deviceId, Date from, Date to, int limit, int offset) throws StorageException {
         return storage.getObjectsStream(Position.class, new Request(
                 new Columns.All(),
                 new Condition.And(
                         new Condition.Equals("deviceId", deviceId),
                         new Condition.Between("fixTime", from, to)),
-                new Order("fixTime")));
+                new Order(List.of("fixTime", "id"), false, limit, offset)));
     }
 
     public static Position getEdgePosition(
@@ -91,20 +82,25 @@ public final class PositionUtil {
                 new Condition.And(
                         new Condition.Equals("deviceId", deviceId),
                         new Condition.Between("fixTime", from, to)),
-                new Order("fixTime", end, 1)));
+                new Order(List.of("fixTime", "id"), end, 1, 0)));
+    }
+
+    public static Position getLatestPosition(Storage storage, long deviceId) throws StorageException {
+        Device device = storage.getObject(Device.class, new Request(
+                new Columns.Include("positionId"), new Condition.Equals("id", deviceId)));
+        if (device == null || device.getPositionId() == 0) {
+            return null;
+        }
+        return storage.getObject(Position.class, new Request(
+                new Columns.All(), new Condition.And(
+                        new Condition.Equals("deviceId", deviceId),
+                        new Condition.Equals("id", device.getPositionId()))));
     }
 
     public static List<Position> getLatestPositions(Storage storage, long userId) throws StorageException {
-        var devices = storage.getObjects(Device.class, new Request(
-                new Columns.Include("id"),
-                new Condition.Permission(User.class, userId, Device.class)));
-        var deviceIds = devices.stream().map(BaseModel::getId).collect(Collectors.toUnmodifiableSet());
-
-        var positions = storage.getObjects(Position.class, new Request(
-                new Columns.All(), new Condition.LatestPositions()));
-        return positions.stream()
-                .filter(position -> deviceIds.contains(position.getDeviceId()))
-                .toList();
+        return storage.getObjects(Position.class, new Request(
+                new Columns.All(),
+                new Condition.LatestPositions(new Condition.Permission(User.class, userId, Device.class))));
     }
 
 }

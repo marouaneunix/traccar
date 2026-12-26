@@ -30,7 +30,6 @@ import org.traccar.model.Event;
 import org.traccar.model.Geofence;
 import org.traccar.model.Maintenance;
 import org.traccar.model.Position;
-import org.traccar.notification.MessageException;
 import org.traccar.notification.NotificatorManager;
 import org.traccar.session.cache.CacheManager;
 import org.traccar.storage.Storage;
@@ -46,6 +45,7 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 
 @Singleton
 public class NotificationManager {
@@ -138,16 +138,18 @@ public class NotificationManager {
 
             notifications.forEach(notification -> {
                 cacheManager.getNotificationUsers(notification.getId(), event.getDeviceId()).forEach(user -> {
-                    if (blockedUsers.contains(user.getId())) {
+                    if (blockedUsers.contains(user.getId()) || user.getDisabled()) {
                         LOGGER.info("User {} notification blocked", user.getId());
                         return;
                     }
                     for (String notificator : notification.getNotificatorsTypes()) {
-                        try {
-                            notificatorManager.getNotificator(notificator).send(notification, user, event, position);
-                        } catch (MessageException exception) {
-                            LOGGER.warn("Notification failed", exception);
-                        }
+                        CompletableFuture.completedFuture(null)
+                                .thenCompose(ignored -> notificatorManager.getNotificator(notificator)
+                                        .sendAsync(notification, user, event, position))
+                                .exceptionally(throwable -> {
+                                    LOGGER.warn("Notification failed", throwable);
+                                    return null;
+                                });
                     }
                 });
             });
@@ -166,10 +168,9 @@ public class NotificationManager {
             if (event.getMaintenanceId() != 0) {
                 eventData.setMaintenance(cacheManager.getObject(Maintenance.class, event.getMaintenanceId()));
             }
-            eventForwarder.forward(eventData, (success, throwable) -> {
-                if (!success) {
-                    LOGGER.warn("Event forwarding failed", throwable);
-                }
+            eventForwarder.forward(eventData).exceptionally(throwable -> {
+                LOGGER.warn("Event forwarding failed", throwable);
+                return null;
             });
         }
     }
@@ -178,14 +179,13 @@ public class NotificationManager {
         for (Entry<Event, Position> entry : events.entrySet()) {
             Event event = entry.getKey();
             Position position = entry.getValue();
-            var key = new Object();
             try {
-                cacheManager.addDevice(event.getDeviceId(), key);
-                updateEvent(event, position);
+                cacheManager.withDevice(event.getDeviceId(), () -> {
+                    updateEvent(event, position);
+                    return null;
+                });
             } catch (Exception e) {
                 throw new RuntimeException(e);
-            } finally {
-                cacheManager.removeDevice(event.getDeviceId(), key);
             }
         }
     }

@@ -26,3 +26,8 @@ Tests use JUnit Jupiter and Mockito. Name classes `*Test` and methods descriptiv
 ## Commit & Pull Request Guidelines
 
 Recent commits use short, imperative subjects such as `Support multiple beacons`; Conventional Commit prefixes are not consistently used. Keep commits focused. Describe the problem, resulting behavior, and validation commands in each PR. Link relevant issues, include device-message examples for protocol changes, and attach screenshots when changing visible UI behavior.
+
+## Unit tests (upstream)
+
+- Follow the style of existing protocol tests.
+- Verify at most one attribute per test case, two only if necessary.

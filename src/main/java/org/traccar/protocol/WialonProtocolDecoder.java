@@ -1,5 +1,5 @@
 /*
- * Copyright 2013 - 2024 Anton Tananaev (anton@traccar.org)
+ * Copyright 2013 - 2026 Anton Tananaev (anton@traccar.org)
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -17,20 +17,21 @@ package org.traccar.protocol;
 
 import io.netty.channel.Channel;
 import org.traccar.BaseProtocolDecoder;
-import org.traccar.model.CellTower;
-import org.traccar.model.Network;
-import org.traccar.session.DeviceSession;
 import org.traccar.NetworkMessage;
 import org.traccar.Protocol;
 import org.traccar.helper.Parser;
 import org.traccar.helper.PatternBuilder;
 import org.traccar.helper.UnitsConverter;
+import org.traccar.model.CellTower;
+import org.traccar.model.Network;
 import org.traccar.model.Position;
+import org.traccar.session.DeviceSession;
 
 import java.net.SocketAddress;
 import java.util.Date;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -49,6 +50,8 @@ public class WialonProtocolDecoder extends BaseProtocolDecoder {
             .expression("(.*)")                  // message
             .compile();
 
+    private static final Pattern PATTERN_PARAM = Pattern.compile("(.*):[1-3]:(.*)");
+
     private static final Pattern PATTERN = new PatternBuilder()
             .number("(?:NA|(dd)(dd)(dd));")      // date (ddmmyy)
             .number("(?:NA|(dd)(dd)(dd));")      // time (hhmmss)
@@ -56,12 +59,12 @@ public class WialonProtocolDecoder extends BaseProtocolDecoder {
             .expression("(?:NA|([NS]));")
             .number("(?:NA|(d+)(dd.d+));")       // longitude
             .expression("(?:NA|([EW]));")
-            .number("(?:NA|(d+.?d*))?;")         // speed
-            .number("(?:NA|(d+.?d*))?;")         // course
-            .number("(?:NA|(-?d+.?d*));")        // altitude
+            .number("(?:NA|(d+(?:.d*)?))?;")     // speed
+            .number("(?:NA|(d+(?:.d*)?))?;")     // course
+            .number("(?:NA|(-?d+(?:.d*)?));")    // altitude
             .number("(?:NA|(d+))")               // satellites
             .groupBegin().text(";")
-            .number("(?:NA|(d+.?d*));")          // hdop
+            .number("(?:NA|(d+(?:.d*)?));")      // hdop
             .number("(?:NA|(d+));")              // inputs
             .number("(?:NA|(d+));")              // outputs
             .expression("(?:NA|([^;]*));")       // adc
@@ -128,7 +131,7 @@ public class WialonProtocolDecoder extends BaseProtocolDecoder {
         if (parser.hasNext()) {
             String[] values = parser.next().split(",");
             for (int i = 0; i < values.length; i++) {
-                position.set(Position.PREFIX_ADC + (i + 1), values[i]);
+                position.set(Position.PREFIX_ADC + (i + 1), Double.parseDouble(values[i]));
             }
         }
 
@@ -137,9 +140,9 @@ public class WialonProtocolDecoder extends BaseProtocolDecoder {
         if (parser.hasNext()) {
             String[] values = parser.next().split(",");
             for (String param : values) {
-                Matcher paramParser = Pattern.compile("(.*):[1-3]:(.*)").matcher(param);
+                Matcher paramParser = PATTERN_PARAM.matcher(param);
                 if (paramParser.matches()) {
-                    String key = paramParser.group(1).toLowerCase();
+                    String key = paramParser.group(1).toLowerCase(Locale.ROOT);
                     String value = paramParser.group(2);
                     try {
                         position.set(key, Double.parseDouble(value));

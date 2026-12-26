@@ -1,5 +1,5 @@
 /*
- * Copyright 2025 Anton Tananaev (anton@traccar.org)
+ * Copyright 2025 - 2026 Anton Tananaev (anton@traccar.org)
  * Copyright 2023 Daniel Raper (me@danr.uk)
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -43,7 +43,6 @@ import com.nimbusds.openid.connect.sdk.UserInfoRequest;
 import com.nimbusds.openid.connect.sdk.UserInfoResponse;
 import com.nimbusds.openid.connect.sdk.claims.UserInfo;
 import com.nimbusds.openid.connect.sdk.op.OIDCProviderMetadata;
-import jakarta.servlet.http.HttpServletRequest;
 import org.traccar.api.security.LoginService;
 import org.traccar.config.Config;
 import org.traccar.config.Keys;
@@ -53,6 +52,7 @@ import org.traccar.helper.WebHelper;
 import org.traccar.model.User;
 import org.traccar.storage.StorageException;
 
+import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
 import java.net.URI;
 import java.net.URISyntaxException;
@@ -60,6 +60,9 @@ import java.security.GeneralSecurityException;
 import java.util.List;
 
 public class OpenIdProvider {
+
+    private static final String STATE_KEY = "openidState";
+
     private final Boolean force;
     private final ClientID clientId;
     private final ClientAuthentication clientAuth;
@@ -87,7 +90,7 @@ public class OpenIdProvider {
         clientId = new ClientID(config.getString(Keys.OPENID_CLIENT_ID));
         clientAuth = new ClientSecretBasic(clientId, new Secret(config.getString(Keys.OPENID_CLIENT_SECRET)));
 
-        baseUrl = URI.create(WebHelper.retrieveWebUrl(config));
+        baseUrl = URI.create(WebHelper.retrieveWebUrl(config) + "/");
         callbackUrl = URI.create(WebHelper.retrieveWebUrl(config) + "/api/session/openid/callback");
 
         if (config.hasKey(Keys.OPENID_ISSUER_URL)) {
@@ -107,14 +110,16 @@ public class OpenIdProvider {
         groupsClaimName = config.getString(Keys.OPENID_GROUPS_CLAIM_NAME);
     }
 
-    public URI createAuthUri() {
+    public URI createAuthUri(HttpServletRequest request) {
+        State state = new State();
+        request.getSession().setAttribute(STATE_KEY, state.getValue());
         Scope scope = new Scope("openid", "profile", "email");
         if (adminGroup != null) {
             scope.add(groupsClaimName);
         }
         return new AuthenticationRequest.Builder(new ResponseType("code"), scope, clientId, callbackUrl)
                 .endpointURI(authUrl)
-                .state(new State())
+                .state(state)
                 .build()
                 .toURI();
     }
@@ -154,9 +159,24 @@ public class OpenIdProvider {
             throws StorageException, ParseException, IOException, GeneralSecurityException {
 
         String redirectUriOverride = request.getParameter("redirect_uri");
-        URI redirectUri = redirectUriOverride != null ? URI.create(redirectUriOverride) : callbackUrl;
+        URI redirectUri;
+        if (redirectUriOverride != null) {
+            redirectUri = URI.create(redirectUriOverride);
+            if (!"org.traccar.manager".equals(redirectUri.getScheme())) {
+                throw new GeneralSecurityException("Invalid redirect URI");
+            }
+        } else {
+            redirectUri = callbackUrl;
+        }
         AuthorizationResponse response = AuthorizationResponse.parse(
                 redirectUri, URLUtils.parseParameters(queryParameters));
+
+        var session = request.getSession();
+        String state = (String) session.getAttribute(STATE_KEY);
+        session.removeAttribute(STATE_KEY);
+        if (response.getState() == null || !response.getState().getValue().equals(state)) {
+            throw new GeneralSecurityException("Invalid OpenID state");
+        }
 
         if (!response.indicatesSuccess()) {
             throw new GeneralSecurityException(response.toErrorResponse().getErrorObject().getDescription());
@@ -172,18 +192,23 @@ public class OpenIdProvider {
         BearerAccessToken bearerToken = tokens.getOIDCTokens().getBearerAccessToken();
 
         UserInfo userInfo = getUserInfo(bearerToken);
+        Object emailVerified = userInfo.getClaim(UserInfo.EMAIL_VERIFIED_CLAIM_NAME);
+        if (Boolean.FALSE.equals(emailVerified) || "false".equals(emailVerified)) {
+            throw new GeneralSecurityException("OpenID email is not verified");
+        }
 
         List<String> userGroups = userInfo.getStringListClaim(groupsClaimName);
-        boolean administrator = adminGroup != null && userGroups.contains(adminGroup);
+        Boolean administrator = adminGroup != null && userGroups != null ? userGroups.contains(adminGroup) : null;
 
-        if (!(administrator || allowGroup == null || userGroups.contains(allowGroup))) {
+        if (!(Boolean.TRUE.equals(administrator) || allowGroup == null
+                || (userGroups != null && userGroups.contains(allowGroup)))) {
             throw new GeneralSecurityException("Your OpenID Groups do not permit access");
         }
 
         User user = loginService.login(
                 userInfo.getEmailAddress(), userInfo.getName(), administrator).getUser();
 
-        SessionHelper.userLogin(actionLogger, request, user, null);
+        SessionHelper.userLogin(actionLogger, request, user, null, null);
 
         return baseUrl.resolve("?openid=success");
     }

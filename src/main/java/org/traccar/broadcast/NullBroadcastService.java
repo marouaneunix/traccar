@@ -15,22 +15,14 @@
  */
 package org.traccar.broadcast;
 
-public class NullBroadcastService implements BroadcastService {
+public class NullBroadcastService extends BaseBroadcastService {
 
     @Override
-    public boolean singleInstance() {
-        return true;
-    }
+    protected void sendMessage(BroadcastMessage message) {}
 
     @Override
-    public void registerListener(BroadcastInterface listener) {
-    }
+    public void start() throws Exception {}
 
     @Override
-    public void start() throws Exception {
-    }
-
-    @Override
-    public void stop() throws Exception {
-    }
+    public void stop() throws Exception {}
 }

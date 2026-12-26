@@ -1,5 +1,5 @@
 /*
- * Copyright 2024 - 2025 Anton Tananaev (anton@traccar.org)
+ * Copyright 2024 - 2026 Anton Tananaev (anton@traccar.org)
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -17,26 +17,32 @@ package org.traccar.helper;
 
 import io.netty.handler.codec.http.HttpHeaderNames;
 import org.traccar.model.User;
-import java.util.Date;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
+import java.net.URI;
+import java.net.URISyntaxException;
+import java.util.Date;
 
 public final class SessionHelper {
 
     public static final String USER_ID_KEY = "userId";
     public static final String EXPIRATION_KEY = "expiration";
+    public static final String TOKEN_ID_KEY = "tokenId";
     public static final String ORIGIN_KEY = "origin";
 
-    private SessionHelper() {
-    }
+    private SessionHelper() {}
 
-    public static void userLogin(LogAction actionLogger, HttpServletRequest request, User user, Date expiration) {
+    public static void userLogin(
+            LogAction actionLogger, HttpServletRequest request, User user, Date expiration, Long tokenId) {
         request.getSession().invalidate();
         request.getSession().setAttribute(USER_ID_KEY, user.getId());
 
         if (expiration != null) {
             request.getSession().setAttribute(EXPIRATION_KEY, expiration);
+        }
+        if (tokenId != null) {
+            request.getSession().setAttribute(TOKEN_ID_KEY, tokenId);
         }
 
         String origin = request.getHeader(HttpHeaderNames.ORIGIN.toString());
@@ -53,11 +59,21 @@ public final class SessionHelper {
             return false;
         }
         String sessionOrigin = (String) session.getAttribute(ORIGIN_KEY);
-        if (sessionOrigin == null) {
+        String requestOrigin = request.getHeader(HttpHeaderNames.ORIGIN.toString());
+        if (requestOrigin == null) {
             return true;
         }
-        String requestOrigin = request.getHeader(HttpHeaderNames.ORIGIN.toString());
-        return requestOrigin == null || sessionOrigin.equals(requestOrigin);
+        if (sessionOrigin != null) {
+            return sessionOrigin.equals(requestOrigin);
+        }
+        String host = request.getHeader(HttpHeaderNames.HOST.toString());
+        try {
+            String originHost = new URI(requestOrigin).getHost();
+            String requestHost = new URI("//" + host).getHost();
+            return originHost != null && originHost.equalsIgnoreCase(requestHost);
+        } catch (URISyntaxException e) {
+            return false;
+        }
     }
 
 }
