@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE properties SYSTEM 'http://java.sun.com/dtd/properties.dtd'>
+<properties>
+
+    <!--
+        Production settings for the Docker container. Copy to conf/traccar.xml.
+        Documentation: https://www.traccar.org/configuration-file/
+
+        Keep passwords and tokens out of this file: DATABASE_USER, DATABASE_PASSWORD
+        and WALLET_TOKEN come from .env.
+    -->
+
+    <!-- MySQL on the host. With network_mode: host, localhost is the host itself. -->
+    <entry key='database.driver'>com.mysql.cj.jdbc.Driver</entry>
+    <entry key='database.url'>jdbc:mysql://localhost:3306/traccar?zeroDateTimeBehavior=round&amp;serverTimezone=UTC&amp;allowPublicKeyRetrieval=true&amp;useSSL=false&amp;allowMultiQueries=true&amp;autoReconnect=true&amp;useUnicode=yes&amp;characterEncoding=UTF-8&amp;sessionVariables=sql_mode=''</entry>
+
+    <!--
+        Device ports. Since Traccar 6.18 the ports live in the database (the protocols
+        table, editable through /api/protocols). This setting only decides which
+        protocols are switched on the first time each one is written there, for example
+        on the first start after the upgrade. Teltonika listens on 5027.
+        Check in the test environment that no device uses another protocol before
+        keeping this line for production.
+    -->
+    <entry key='protocols.enable'>teltonika</entry>
+
+</properties>

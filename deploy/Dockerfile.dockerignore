@@ -1,0 +1,10 @@
+# Only what deploy/Dockerfile copies from the build context.
+*
+!gradlew
+!settings.gradle
+!build.gradle
+!gradle/
+!src/main/
+!schema/
+!templates/
+!setup/traccar.xml

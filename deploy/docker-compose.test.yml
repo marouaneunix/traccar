@@ -1,0 +1,66 @@
+# Test environment: Traccar plus its own throwaway MySQL container.
+#
+# Uses its own project name, network and volumes, so it can run on the same
+# server as production. Pick free host ports in .env.test when it does
+# (for example TRACCAR_WEB_PORT=18082 and TRACCAR_TELTONIKA_PORT=15027).
+#
+#   cp .env.test.example .env.test    # set TRACCAR_TAG and the test passwords
+#   docker compose -f docker-compose.test.yml --env-file .env.test up -d
+#
+# See DEPLOY.md for loading a copy of the production database.
+
+name: traccar-test
+
+services:
+  database:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: traccar
+      MYSQL_USER: traccar
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?set MYSQL_PASSWORD in .env.test}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?set MYSQL_ROOT_PASSWORD in .env.test}
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci"]
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  traccar:
+    image: traccar-taxi:${TRACCAR_TAG:?set TRACCAR_TAG in .env.test}
+    restart: unless-stopped
+    depends_on:
+      database:
+        condition: service_healthy
+    environment:
+      CONFIG_USE_ENVIRONMENT_VARIABLES: "true"
+      DATABASE_DRIVER: com.mysql.cj.jdbc.Driver
+      DATABASE_URL: >-
+        jdbc:mysql://database:3306/traccar?zeroDateTimeBehavior=round&serverTimezone=UTC&allowPublicKeyRetrieval=true&useSSL=false&allowMultiQueries=true&autoReconnect=true&useUnicode=yes&characterEncoding=UTF-8&sessionVariables=sql_mode=''
+      DATABASE_USER: traccar
+      DATABASE_PASSWORD: ${MYSQL_PASSWORD}
+      # Only Teltonika is opened on a fresh database.
+      PROTOCOLS_ENABLE: teltonika
+      WALLET_TOKEN: ${WALLET_TOKEN:-}
+    ports:
+      - "${TRACCAR_WEB_PORT:-8082}:8082"
+      - "${TRACCAR_TELTONIKA_PORT:-5027}:5027"
+      # To open another device protocol, add its port here, for example:
+      # - "5055:5055"   # OsmAnd / Traccar Client
+    volumes:
+      - logs:/opt/traccar/logs
+      - media:/opt/traccar/media
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:8082/api/health"]
+      interval: 1m
+      timeout: 5s
+      start_period: 5m
+      retries: 3
+
+volumes:
+  mysql-data:
+  logs:
+  media:

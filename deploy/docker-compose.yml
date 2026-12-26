@@ -1,0 +1,38 @@
+# Production: Traccar in Docker, MySQL stays on the host (as on the VPS today).
+#
+# Host networking lets the container reach host MySQL at localhost:3306 with no
+# change to MySQL's bind-address or user grants, and it keeps the web UI on
+# port 8082 (where nginx already points) and Teltonika on 5027.
+#
+#   cd /opt/traccar-docker            # a copy of this deploy/ folder
+#   cp .env.example .env              # set TRACCAR_TAG and the secrets
+#   cp traccar.xml.example conf/traccar.xml
+#   docker compose up -d
+#
+# See DEPLOY.md for build, upgrade and rollback.
+
+name: traccar
+
+services:
+  traccar:
+    image: traccar-taxi:${TRACCAR_TAG:?set TRACCAR_TAG in .env}
+    container_name: traccar
+    restart: unless-stopped
+    network_mode: host
+    # Secrets (DATABASE_*, WALLET_TOKEN) come from .env, which is never committed.
+    env_file:
+      - path: .env
+        required: true
+    environment:
+      CONFIG_USE_ENVIRONMENT_VARIABLES: "true"
+    volumes:
+      - ./conf/traccar.xml:/opt/traccar/conf/traccar.xml:ro
+      - ./logs:/opt/traccar/logs
+      - ./media:/opt/traccar/media
+      - ./data:/opt/traccar/data
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:8082/api/health"]
+      interval: 1m
+      timeout: 5s
+      start_period: 5m
+      retries: 3
