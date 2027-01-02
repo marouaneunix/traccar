@@ -38,7 +38,6 @@ import org.traccar.storage.query.Order;
 import org.traccar.storage.query.Request;
 
 import jakarta.inject.Inject;
-import jakarta.inject.Singleton;
 import java.time.DateTimeException;
 import java.time.Duration;
 import java.time.Instant;
@@ -51,8 +50,10 @@ import java.util.List;
 /**
  * Keeps one summary row per device per local day and deletes detailed positions and events older than the
  * configured number of days. A day's positions are only deleted once that day has a summary row.
+ * <p>
+ * Uses the request scoped {@link PermissionsService}, so outside an HTTP request it must be created inside a request
+ * scope, as {@link org.traccar.schedule.TaskHistory} does.
  */
-@Singleton
 public class HistoryManager {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(HistoryManager.class);
@@ -62,6 +63,9 @@ public class HistoryManager {
 
     /** Deletes run in slices of this length so a single statement never touches a whole day of data. */
     static final Duration DELETE_SLICE = Duration.ofHours(1);
+
+    /** A new instance is created for every run, so runs are kept apart with a shared lock. */
+    private static final Object LOCK = new Object();
 
     private final Config config;
     private final Storage storage;
@@ -115,7 +119,13 @@ public class HistoryManager {
      * @param cutoffDay first local day to keep; positions and events before it are deleted. {@code null} deletes
      *                  nothing.
      */
-    public synchronized Result run(LocalDate today, ZoneId zone, LocalDate cutoffDay) {
+    public Result run(LocalDate today, ZoneId zone, LocalDate cutoffDay) {
+        synchronized (LOCK) {
+            return runLocked(today, zone, cutoffDay);
+        }
+    }
+
+    private Result runLocked(LocalDate today, ZoneId zone, LocalDate cutoffDay) {
         int summarized = 0;
         int deleted = 0;
         List<Device> devices;

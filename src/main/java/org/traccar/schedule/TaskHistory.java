@@ -15,6 +15,9 @@
  */
 package org.traccar.schedule;
 
+import com.google.inject.Injector;
+import com.google.inject.servlet.RequestScoper;
+import com.google.inject.servlet.ServletScopes;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.traccar.config.Config;
@@ -23,11 +26,14 @@ import org.traccar.history.HistoryManager;
 
 import jakarta.inject.Inject;
 import java.time.Duration;
+import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.temporal.ChronoUnit;
+import java.util.Map;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
 
 /**
  * Shortly after start, fills the daily summaries for every past day that has none (the first start fills all
@@ -41,12 +47,23 @@ public class TaskHistory extends SingleScheduleTask {
     private static final long STARTUP_DELAY_MINUTES = 2;
 
     private final Config config;
-    private final HistoryManager historyManager;
+    private final Injector injector;
 
     @Inject
-    public TaskHistory(Config config, HistoryManager historyManager) {
+    public TaskHistory(Config config, Injector injector) {
         this.config = config;
-        this.historyManager = historyManager;
+        this.injector = injector;
+    }
+
+    /**
+     * HistoryManager depends on the request scoped PermissionsService (through ReportUtils), so it is created inside
+     * a request scope for each use, like TaskReports does. Injecting it directly stops the server on start.
+     */
+    private <T> T withHistoryManager(Function<HistoryManager, T> action) {
+        RequestScoper scope = ServletScopes.scopeRequest(Map.of());
+        try (RequestScoper.CloseableScope ignored = scope.open()) {
+            return action.apply(injector.getInstance(HistoryManager.class));
+        }
     }
 
     @Override
@@ -65,7 +82,14 @@ public class TaskHistory extends SingleScheduleTask {
 
     private void scheduleNight(ScheduledExecutorService executor) {
         int hour = Math.max(0, Math.min(23, config.getInteger(Keys.HISTORY_HOUR)));
-        long delay = delayUntil(ZonedDateTime.now(historyManager.getZone()), hour);
+        ZoneId zone;
+        try {
+            zone = withHistoryManager(HistoryManager::getZone);
+        } catch (RuntimeException e) {
+            LOGGER.warn("History time zone error", e);
+            zone = ZoneId.systemDefault();
+        }
+        long delay = delayUntil(ZonedDateTime.now(zone), hour);
         try {
             executor.schedule(() -> {
                 run();
@@ -78,7 +102,7 @@ public class TaskHistory extends SingleScheduleTask {
 
     private void safeRun(boolean delete) {
         try {
-            historyManager.run(delete);
+            withHistoryManager(historyManager -> historyManager.run(delete));
         } catch (RuntimeException e) {
             LOGGER.warn("History task error", e);
         }
