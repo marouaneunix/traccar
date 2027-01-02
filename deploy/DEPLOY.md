@@ -165,3 +165,35 @@ If the new version changed the database schema, an older image may not start on 
 In that case restore the backup taken before the upgrade, then start the previous tag.
 
 Remove old images once you no longer need them: `docker image rm traccar-taxi:<tag>`.
+
+## 9. Daily summaries and history retention
+
+The server keeps one row per vehicle per local day in `tc_daily_summaries`: distance,
+driving time (sum of the day's trips), engine hours, trip count, max speed, odometer
+at the start and end of the day, and the number of positions. These rows are never
+deleted. The dashboard reads them for every day that has one, so it keeps showing km and
+hours after the detailed positions are gone.
+
+| Key in `conf/traccar.xml` | Default | Meaning |
+|---|---|---|
+| `history.days` | `0` (keep everything) | Days of positions and events to keep; `180` is about 6 months |
+| `history.timezone` | server `timezone` attribute, then the container's zone (UTC) | Where a day starts, e.g. `Africa/Casablanca` |
+| `history.hour` | `3` | Local hour of the nightly run |
+
+What happens after an upgrade that adds this:
+
+1. Liquibase creates the empty `tc_daily_summaries` table on start.
+2. Two minutes after start, the server fills a summary for every past day that has
+   positions (the one-time backfill). It reads each day's positions once for the
+   distance and once for the trips, so it reads the positions table about twice. Nothing
+   is deleted in this step. `docker compose logs traccar | grep History` shows the count
+   when it ends.
+3. Every night at `history.hour` it summarizes the last days again (late positions are
+   counted) and, when `history.days` is set, deletes positions and events older than that,
+   one hour of data per statement. A day without a summary is summarized first, so no
+   day is deleted before its summary exists. The device's latest position, its motion
+   position, and positions that a kept event still points to are never deleted.
+
+Deleted rows free space inside MySQL's files but do not shrink them on disk. To give the
+space back once after the first big deletion, run `OPTIMIZE TABLE tc_positions;`
+(it rebuilds the table and takes a while; do it at night).

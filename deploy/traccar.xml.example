@@ -24,4 +24,14 @@
     -->
     <entry key='protocols.enable'>teltonika</entry>
 
+    <!--
+        History retention (taxi fork). Every night at 03:00 Morocco time the server
+        writes one summary row per vehicle per day (km, driving hours, engine hours,
+        trips, max speed) into tc_daily_summaries, which is kept forever. Positions
+        and events older than history.days are then deleted, but only for days that
+        already have a summary. Remove history.days, or set it to 0, to keep everything.
+    -->
+    <entry key='history.timezone'>Africa/Casablanca</entry>
+    <entry key='history.days'>180</entry>
+
 </properties>

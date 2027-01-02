@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+  xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+  xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+                      http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-3.4.xsd"
+  logicalFilePath="changelog-history-daily-summary">
+
+  <changeSet author="author" id="history-daily-summary">
+
+    <createTable tableName="tc_daily_summaries">
+      <column autoIncrement="true" name="id" type="BIGINT">
+        <constraints primaryKey="true" />
+      </column>
+      <column name="deviceid" type="INT">
+        <constraints nullable="false" />
+      </column>
+      <column name="summaryday" type="VARCHAR(10)">
+        <constraints nullable="false" />
+      </column>
+      <column name="starttime" type="TIMESTAMP">
+        <constraints nullable="false" />
+      </column>
+      <column name="endtime" type="TIMESTAMP">
+        <constraints nullable="false" />
+      </column>
+      <column name="distance" type="DOUBLE" defaultValueNumeric="0">
+        <constraints nullable="false" />
+      </column>
+      <column name="drivingtime" type="BIGINT" defaultValueNumeric="0">
+        <constraints nullable="false" />
+      </column>
+      <column name="enginehours" type="BIGINT" defaultValueNumeric="0">
+        <constraints nullable="false" />
+      </column>
+      <column name="tripcount" type="INT" defaultValueNumeric="0">
+        <constraints nullable="false" />
+      </column>
+      <column name="maxspeed" type="DOUBLE" defaultValueNumeric="0">
+        <constraints nullable="false" />
+      </column>
+      <column name="startodometer" type="DOUBLE" defaultValueNumeric="0">
+        <constraints nullable="false" />
+      </column>
+      <column name="endodometer" type="DOUBLE" defaultValueNumeric="0">
+        <constraints nullable="false" />
+      </column>
+      <column name="positioncount" type="INT" defaultValueNumeric="0">
+        <constraints nullable="false" />
+      </column>
+    </createTable>
+
+    <addUniqueConstraint tableName="tc_daily_summaries" columnNames="deviceid, summaryday"
+                         constraintName="uk_daily_summaries_device_day" />
+    <createIndex tableName="tc_daily_summaries" indexName="idx_daily_summaries_deviceid_starttime">
+      <column name="deviceid" />
+      <column name="starttime" />
+    </createIndex>
+
+    <addForeignKeyConstraint baseTableName="tc_daily_summaries" baseColumnNames="deviceid"
+                             constraintName="fk_daily_summaries_deviceid" onDelete="CASCADE"
+                             referencedColumnNames="id" referencedTableName="tc_devices" />
+
+  </changeSet>
+
+</databaseChangeLog>
